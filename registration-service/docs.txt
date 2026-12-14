@@ -1,0 +1,60 @@
+message RegistrationSession {
+  bytes id = 1;
+  string phone_number = 2;
+  uint64 created_epoch_millis = 3;
+  uint64 expiration_epoch_millis = 4;
+  SessionMetadata session_metadata = 5;
+}
+
+message SessionMetadata {
+  bool account_exists = 1;
+  optional string mcc = 2;
+  optional string mnc = 3;
+  optional string carrier_name = 4;
+  optional string line_type = 5;
+  optional string subscriber_status = 6;
+  HlrLookupStatus hlr_lookup_status = 7;
+}
+
+--------------------------------------------------------------------
+
+message RegistrationSession {
+  bytes id = 1;
+  string phone_number = 2;
+  uint64 created_epoch_millis = 3;
+  uint64 expiration_epoch_millis = 4;
+  SessionMetadata session_metadata = 5;
+
+  repeated RegistrationAttempt registration_attempts = 6;
+  repeated FailedSendAttempt failed_attempts = 7;
+  uint32 check_code_attempts = 8;
+  uint64 last_check_code_attempt_epoch_millis = 9;
+  optional uint64 verified_at_epoch_millis = 10;
+  repeated MessageTransport rejected_transports = 11;
+}
+
+message SessionMetadata {
+  bool account_exists = 1;
+  optional string mcc = 2;
+  optional string mnc = 3;
+  optional string carrier_name = 4;
+  optional string line_type = 5;
+  optional string subscriber_status = 6;
+  HlrLookupStatus hlr_lookup_status = 7;
+}
+
+message RegistrationAttempt {
+  uint64 timestamp_epoch_millis = 1;
+  string sender_name = 2;
+  MessageTransport message_transport = 3;
+  bytes sender_data = 4;
+  uint64 expiration_epoch_millis = 5;
+  optional string remote_id = 6;
+}
+
+message FailedSendAttempt {
+  uint64 timestamp_epoch_millis = 1;
+  string sender_name = 2;
+  MessageTransport message_transport = 3;
+  FailedSendReason failed_send_reason = 4;
+}

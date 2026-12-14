@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package registration.v1;
+option java_multiple_files = true;
+package org.signal.registration.session;
+
+
+message SessionMetadata {
+  bool account_exists_with_e164 = 1;
+  string mcc = 2;
+  string mnc = 3;
+}

@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package registration.v1;
+option java_multiple_files = true;
+option java_package = "com.chatme.registration.rpc";
+
+service RegistrationService {
+
+  rpc createSession(CreateRegistrationSessionRequest)
+      returns (CreateRegistrationSessionResponse);
+
+}
+
+message CreateRegistrationSessionRequest {
+  string e164 = 1;
+  string rate_limit_collation_key = 2;
+  optional bool account_exists = 3;
+}
+
+message CreateRegistrationSessionResponse {
+}
