@@ -2,18 +2,18 @@ syntax = "proto3";
 
 package registration.v1;
 option java_multiple_files = true;
-option java_package = "org.signal.registration.session";
+option java_package = "com.chatme.registration.session";
 
 message RegistrationSession{
     bytes id=2;
     string e164=3;
-    int64 created_at_epoch=4;
-    int64 expiration_epoch=5;
+    int64 created_epoch_millis =4;
+    int64 expiration_epoch_millis =5;
     SessionMetadata metadata=1;
 }
 
 message SessionMetadata {
   bool account_exists_with_e164 = 1;
-  optional string mcc = 2;
-  optional string mnc = 3;
+  string mcc = 2;
+  string mnc = 3;
 }

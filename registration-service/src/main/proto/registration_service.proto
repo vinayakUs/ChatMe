@@ -14,10 +14,9 @@ service RegistrationService {
 message CreateRegistrationSessionRequest {
   string e164 = 1;
   string rate_limit_collation_key = 2;
-  optional bool account_exists = 3;
-  optional string mcc = 4;
-  optional string mnc = 5;
-
+  bool account_exists = 3;
+  string mcc = 4;
+  string mnc = 5;
 }
 
 message CreateRegistrationSessionResponse {

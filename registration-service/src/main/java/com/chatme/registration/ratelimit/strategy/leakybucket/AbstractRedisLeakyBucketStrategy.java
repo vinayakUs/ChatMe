@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.slf4j.Logger;
@@ -44,7 +45,7 @@ abstract class AbstractRedisLeakyBucketStrategy<T> implements RateLimitStrategy<
             if (retryAfter.isPositive()) {
                 throw new RateLimitExceededException(retryAfter);
             }
-        } catch (Exception ex) {
+        } catch (RedisConnectionFailureException ex) {
             if (!shouldFailOpen()) {
                 throw ex;
             }
