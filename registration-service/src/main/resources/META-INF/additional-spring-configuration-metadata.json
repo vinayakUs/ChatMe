@@ -1,0 +1,32 @@
+{"properties": [
+  {
+    "name": "hlr.api-secret",
+    "type": "java.lang.String",
+    "description": "A description for 'hlr.api-secret'"
+  },
+  {
+    "name": "hlr.api-key",
+    "type": "java.lang.String",
+    "description": "A description for 'hlr.api-key'"
+  },
+  {
+    "name": "hlr.url",
+    "type": "java.lang.String",
+    "description": "A description for 'hlr.url'"
+  },
+  {
+    "name": "registration.rate-limit.session-creation.max-capacity",
+    "type": "java.lang.String",
+    "description": "A description for 'registration.rate-limit.session-creation.max-capacity'"
+  },
+  {
+    "name": "registration.rate-limit.session-creation.permit-regeneration-period",
+    "type": "java.lang.String",
+    "description": "A description for 'registration.rate-limit.session-creation.permit-regeneration-period'"
+  },
+  {
+    "name": "registration.rate-limit.session-creation.min-delay",
+    "type": "java.lang.String",
+    "description": "A description for 'registration.rate-limit.session-creation.min-delay'"
+  }
+]}

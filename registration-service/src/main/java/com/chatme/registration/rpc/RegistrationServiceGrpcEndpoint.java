@@ -3,6 +3,7 @@ package com.chatme.registration.rpc;
 import org.signal.registration.session.SessionMetadata;
 import org.springframework.stereotype.Service;
 
+import com.chatme.registration.rpc.CreateRegistrationSessionError.ErrorType;
 import com.chatme.registration.service.RegistrationService;
 import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
@@ -19,29 +20,39 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
     }
 
     @Override
-    public void createSession(CreateRegistrationSessionRequest request,
+    public void createRegistrationSession(
+            CreateRegistrationSessionRequest request,
             StreamObserver<CreateRegistrationSessionResponse> responseObserver) {
 
-                try{
-               final Phonenumber.PhoneNumber phoneNumber = PhoneNumberUtil.getInstance().parse("+" + request.getE164(), null);
+        try {
+            final Phonenumber.PhoneNumber phoneNumber =
+                    PhoneNumberUtil.getInstance().parse(request.getE164(), null);
 
-               registrationService.createRegistrationSession(
+            registrationService.createRegistrationSession(
                     phoneNumber,
                     request.getRateLimitCollationKey(),
                     SessionMetadata.newBuilder()
-                    .setAccountExistsWithE164(request.getAccountExists())
-                        .build()
-               );
+                            .setAccountExistsWithE164(request.getAccountExists())
+                            .setMnc(request.getMnc())
+                            .setMcc(request.getMcc())
+                            .build());
 
+            responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
+                    .setResponse(RegistrationSessionResponse.newBuilder().build())
+                    .build());
+            responseObserver.onCompleted();
 
+        } catch (NumberParseException e) {
+            responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
+                    .setError(CreateRegistrationSessionError.newBuilder()
+                            .setError(ErrorType.INVALID_PHONE_NUMBER)
+                            .setMayRetry(false)
+                            .build())
+                    .build());
 
-                }catch (NumberParseException e){
-                    responseObserver.onError(e);
-                }
-
-
-
-
+            responseObserver.onCompleted();
+        } catch (Exception e) {
+            System.out.println(e);
+        }
     }
-
 }

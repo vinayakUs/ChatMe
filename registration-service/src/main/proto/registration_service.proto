@@ -6,7 +6,7 @@ option java_package = "com.chatme.registration.rpc";
 
 service RegistrationService {
 
-  rpc createSession(CreateRegistrationSessionRequest)
+  rpc CreateRegistrationSession(CreateRegistrationSessionRequest)
       returns (CreateRegistrationSessionResponse);
 
 }
@@ -15,7 +15,34 @@ message CreateRegistrationSessionRequest {
   string e164 = 1;
   string rate_limit_collation_key = 2;
   optional bool account_exists = 3;
+  optional string mcc = 4;
+  optional string mnc = 5;
+
 }
 
 message CreateRegistrationSessionResponse {
+  oneof result {
+    RegistrationSessionResponse response = 1;
+    CreateRegistrationSessionError error = 2;
+  }
+}
+
+message RegistrationSessionResponse {
+  bytes session_id = 1;
+  string phone_no = 2;
+  bool verified = 3;
+  bool may_req_sms = 4;
+  optional int64 next_sms_seconds = 5;
+  int64 expires_in_seconds = 6;
+}
+
+message CreateRegistrationSessionError {
+  enum ErrorType {
+    UNSPECIFIED = 0;
+    INVALID_PHONE_NUMBER = 2;
+    RATE_LIMITED = 3;
+  }
+  ErrorType error = 1;
+  bool may_retry = 2;
+  optional int64 retry_after_seconds = 3;
 }
