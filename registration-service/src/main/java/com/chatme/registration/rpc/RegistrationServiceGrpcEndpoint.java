@@ -22,6 +22,7 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
     private static final Logger log = LoggerFactory.getLogger(RegistrationServiceGrpcEndpoint.class);
 
     private final RegistrationService registrationService;
+    private static final PhoneNumberUtil PHONE_UTILS = PhoneNumberUtil.getInstance();
 
     public RegistrationServiceGrpcEndpoint(RegistrationService registrationService) {
         this.registrationService = registrationService;
@@ -33,8 +34,13 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
             StreamObserver<CreateRegistrationSessionResponse> responseObserver) {
 
         try {
-            final Phonenumber.PhoneNumber phoneNumber =
-                    PhoneNumberUtil.getInstance().parse(request.getE164(), null);
+
+            final Phonenumber.PhoneNumber phoneNumber = PHONE_UTILS.parse(request.getE164(), null);
+
+            if (!PHONE_UTILS.isValidNumber(phoneNumber)) {
+                handleInvalidPhoneNumber(responseObserver);
+                return;
+            }
 
             registrationService.createRegistrationSession(
                     phoneNumber,
@@ -51,20 +57,16 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
             responseObserver.onCompleted();
 
         } catch (NumberParseException e) {
-            responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
-                    .setError(CreateRegistrationSessionError.newBuilder()
-                            .setError(ErrorType.INVALID_PHONE_NUMBER)
-                            .setMayRetry(false)
-                            .build())
-                    .build());
-
-            responseObserver.onCompleted();
+            handleInvalidPhoneNumber(responseObserver);
+            return;
         } catch (RateLimitExceededException ex) {
             var error = CreateRegistrationSessionError.newBuilder()
                     .setError(ErrorType.RATE_LIMITED)
                     .setMayRetry(true);
 
-            ex.getRetryAfter().ifPresent(duaration -> error.setRetryAfterSeconds(duaration.toSeconds()));
+            ex.getRetryAfter()
+                    .ifPresent(duaration -> error.setRetryAfterSeconds(Math.ceilDiv(duaration.toMillis(), 1000L)));
+
             responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
                     .setError(error.build())
                     .build());
@@ -76,5 +78,17 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                     .withDescription("Failed to create registration session")
                     .asRuntimeException());
         }
+    }
+
+    private void handleInvalidPhoneNumber(StreamObserver<CreateRegistrationSessionResponse> responseObserver) {
+
+        responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
+                .setError(CreateRegistrationSessionError.newBuilder()
+                        .setError(ErrorType.INVALID_PHONE_NUMBER)
+                        .setMayRetry(false)
+                        .build())
+                .build());
+
+        responseObserver.onCompleted();
     }
 }

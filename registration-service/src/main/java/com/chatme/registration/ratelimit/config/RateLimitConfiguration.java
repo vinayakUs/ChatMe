@@ -2,15 +2,15 @@ package com.chatme.registration.ratelimit.config;
 
 import java.time.Clock;
 
-import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 
 import com.chatme.registration.ratelimit.strategy.leakybucket.SessionCreationRateLimitStrategy;
 
-@ConfigurationProperties
+@Configuration
 public class RateLimitConfiguration {
 
     @Bean
