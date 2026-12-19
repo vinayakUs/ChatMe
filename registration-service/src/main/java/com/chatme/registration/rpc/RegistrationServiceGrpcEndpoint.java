@@ -1,12 +1,15 @@
 package com.chatme.registration.rpc;
 
-import org.signal.registration.session.SessionMetadata;
+import java.time.Duration;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import com.chatme.registration.ratelimit.RateLimitExceededException;
 import com.chatme.registration.rpc.CreateRegistrationSessionError.ErrorType;
 import com.chatme.registration.service.RegistrationService;
+import com.chatme.registration.session.SessionMetadata;
 import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 import com.google.i18n.phonenumbers.Phonenumber;
@@ -56,6 +59,17 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                     .build());
 
             responseObserver.onCompleted();
+        } catch (RateLimitExceededException ex) {
+            var error = CreateRegistrationSessionError.newBuilder()
+                    .setError(ErrorType.RATE_LIMITED)
+                    .setMayRetry(true);
+
+            ex.getRetryAfter().ifPresent(duaration -> error.setRetryAfterSeconds(duaration.toSeconds()));
+            responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
+                    .setError(error.build())
+                    .build());
+            responseObserver.onCompleted();
+
         } catch (Exception e) {
             log.error("Failed to create registration session", e);
             responseObserver.onError(Status.INTERNAL

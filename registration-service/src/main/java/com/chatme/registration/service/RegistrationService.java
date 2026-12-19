@@ -1,32 +1,28 @@
 package com.chatme.registration.service;
 
-import org.signal.registration.session.RegistrationSession;
-import org.signal.registration.session.SessionMetadata;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
-
-import com.chatme.registration.client.hlr.HlrClient;
-import com.chatme.registration.client.hlr.HlrResponse;
-import com.google.i18n.phonenumbers.PhoneNumberUtil;
+import com.chatme.registration.ratelimit.RateLimitExceededException;
+import com.chatme.registration.ratelimit.RateLimitStrategy;
+import com.chatme.registration.session.RegistrationSession;
+import com.chatme.registration.session.SessionMetadata;
 import com.google.i18n.phonenumbers.Phonenumber;
-import com.google.i18n.phonenumbers.PhoneNumberUtil.PhoneNumberFormat;
 
 @Service
 public class RegistrationService {
 
-    private final HlrClient hlrClient;
+    private final RateLimitStrategy<String> sessionCreationRateLimiter;
 
-    public RegistrationService(HlrClient hlrClient) {
-        this.hlrClient = hlrClient;
+    public RegistrationService(
+            @Qualifier("sessionCreationRateLimitStrategy") RateLimitStrategy<String> sessionCreationRateLimiter) {
+        this.sessionCreationRateLimiter = sessionCreationRateLimiter;
     }
 
     public RegistrationSession createRegistrationSession(
-            Phonenumber.PhoneNumber phoneNumber, String collationKey, SessionMetadata sessionMetadata) {
+            Phonenumber.PhoneNumber phoneNumber, String collationKey, SessionMetadata sessionMetadata)
+            throws RateLimitExceededException {
 
-        HlrResponse response = hlrClient.lookup(PhoneNumberUtil.getInstance()
-                .format(phoneNumber, PhoneNumberFormat.E164)
-                .substring(1));
-
-        System.out.println(response);
+        sessionCreationRateLimiter.checkRateLimit(collationKey);
 
         return RegistrationSession.newBuilder().build();
     }
