@@ -65,7 +65,7 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                     .setMayRetry(true);
 
             ex.getRetryAfter()
-                    .ifPresent(duaration -> error.setRetryAfterSeconds(Math.ceilDiv(duaration.toMillis(), 1000L)));
+                    .ifPresent(duration -> error.setRetryAfterSeconds(Math.ceilDiv(duration.toMillis(), 1000L)));
 
             responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
                     .setError(error.build())

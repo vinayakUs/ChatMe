@@ -1,8 +1,9 @@
 spring:
   application:
     name: registration-service
-
-
+  mongodb:
+    uri: 'mongodb+srv://radhikaandrew12:OqoPAI7v1RbzxYk5@cluster0.d8oijv3.mongodb.net/'
+    database: 'registration-session' 
 hlr:
   url: https://testing.hlrlookup.com/apiv2/hlr
   api-key: speedtest
