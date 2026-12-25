@@ -1,3 +1,8 @@
 package com.chatme.registration.session;
 
-public interface SessionRepository {}
+import java.time.Instant;
+
+public interface SessionRepository {
+
+    RegistrationSession createSession(String e164, SessionMetadata metadata, Instant expiration);
+}

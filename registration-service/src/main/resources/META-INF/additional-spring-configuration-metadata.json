@@ -28,5 +28,10 @@
     "name": "registration.rate-limit.session-creation.min-delay",
     "type": "java.lang.String",
     "description": "A description for 'registration.rate-limit.session-creation.min-delay'"
+  },
+  {
+    "name": "registration.session.ttl",
+    "type": "java.lang.String",
+    "description": "A description for 'registration.session.ttl'"
   }
 ]}

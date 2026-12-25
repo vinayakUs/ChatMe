@@ -1,12 +1,19 @@
 package com.chatme.registration.service;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import com.chatme.registration.ratelimit.RateLimitExceededException;
 import com.chatme.registration.ratelimit.RateLimitStrategy;
 import com.chatme.registration.ratelimit.key.SessionCreationKey;
+import com.chatme.registration.rpc.RegistrationSessionResponse;
 import com.chatme.registration.session.RegistrationSession;
 import com.chatme.registration.session.SessionMetadata;
+import com.chatme.registration.session.SessionRepository;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 import com.google.i18n.phonenumbers.Phonenumber;
 
@@ -14,11 +21,25 @@ import com.google.i18n.phonenumbers.Phonenumber;
 public class RegistrationService {
 
     private final RateLimitStrategy<SessionCreationKey> sessionCreationRateLimiter;
+    private final SessionRepository repository;
+    private final Clock clock;
+    private final Duration sessionTtl;
 
     public RegistrationService(
             @Qualifier("sessionCreationRateLimitStrategy")
-                    RateLimitStrategy<SessionCreationKey> sessionCreationRateLimiter) {
+                    RateLimitStrategy<SessionCreationKey> sessionCreationRateLimiter,
+            SessionRepository repository,
+            Clock clock,
+            @Value("${registration.session.ttl}") Duration sessionTtl) {
+
+        if (sessionTtl.toMillis() <= 0) {
+            throw new IllegalArgumentException("Session TTL must be at least 1ms");
+        }
+
         this.sessionCreationRateLimiter = sessionCreationRateLimiter;
+        this.repository = repository;
+        this.clock = clock;
+        this.sessionTtl = sessionTtl;
     }
 
     public RegistrationSession createRegistrationSession(
@@ -29,6 +50,11 @@ public class RegistrationService {
 
         sessionCreationRateLimiter.checkRateLimit(new SessionCreationKey(e164, collationKey));
 
-        return RegistrationSession.newBuilder().build();
+        return repository.createSession(e164, sessionMetadata, clock.instant().plus(sessionTtl));
+    }
+
+    public RegistrationSessionResponse buildSessionMetadata(RegistrationSession session) {
+
+        return RegistrationSessionResponse.newBuilder().build();
     }
 }

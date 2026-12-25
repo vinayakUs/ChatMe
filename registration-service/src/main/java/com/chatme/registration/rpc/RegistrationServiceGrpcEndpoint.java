@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import com.chatme.registration.ratelimit.RateLimitExceededException;
 import com.chatme.registration.rpc.CreateRegistrationSessionError.ErrorType;
 import com.chatme.registration.service.RegistrationService;
+import com.chatme.registration.session.RegistrationSession;
 import com.chatme.registration.session.SessionMetadata;
 import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
@@ -42,7 +43,7 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                 return;
             }
 
-            registrationService.createRegistrationSession(
+            RegistrationSession session = registrationService.createRegistrationSession(
                     phoneNumber,
                     request.getRateLimitCollationKey(),
                     SessionMetadata.newBuilder()
@@ -52,7 +53,7 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                             .build());
 
             responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
-                    .setResponse(RegistrationSessionResponse.newBuilder().build())
+                    .setResponse(registrationService.buildSessionMetadata(session))
                     .build());
             responseObserver.onCompleted();
 
