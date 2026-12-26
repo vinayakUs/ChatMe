@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.stereotype.Repository;
 import org.bson.BsonBinarySubType;
 import org.bson.Document;
 import org.bson.types.Binary;
@@ -13,6 +14,7 @@ import org.bson.types.Binary;
 import com.google.protobuf.ByteString;
 import com.mongodb.client.MongoCollection;
 
+@Repository
 public class MongoSessionRepository implements SessionRepository {
     private final Clock clock;
     private final MongoCollection<Document> collection;

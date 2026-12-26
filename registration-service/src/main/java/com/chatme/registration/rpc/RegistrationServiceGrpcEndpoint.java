@@ -2,6 +2,7 @@ package com.chatme.registration.rpc;
 
 import java.time.Duration;
 
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -35,6 +36,12 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
             StreamObserver<CreateRegistrationSessionResponse> responseObserver) {
 
         try {
+            if (StringUtils.isBlank(request.getRateLimitCollationKey())) {
+                responseObserver.onError(Status.INVALID_ARGUMENT
+                        .withDescription("Rate limit collation key is required")
+                        .asRuntimeException());
+                return;
+            }
 
             final Phonenumber.PhoneNumber phoneNumber = PHONE_UTILS.parse(request.getE164(), null);
 

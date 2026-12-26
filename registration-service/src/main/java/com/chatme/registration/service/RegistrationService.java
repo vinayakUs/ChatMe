@@ -54,7 +54,18 @@ public class RegistrationService {
     }
 
     public RegistrationSessionResponse buildSessionMetadata(RegistrationSession session) {
+        final long remainingMillis = session.getExpirationEpochMillis() - clock.millis();
+        if (remainingMillis <= 0) {
+            throw new IllegalStateException("Registration session has expired");
+        }
 
-        return RegistrationSessionResponse.newBuilder().build();
+        return RegistrationSessionResponse.newBuilder()
+                .setSessionId(session.getId())
+                .setPhoneNo(session.getE164())
+                .setVerified(false)
+                .setMayReqSms(true)
+                .setNextSmsSeconds(0)
+                .setExpiresInSeconds(Math.ceilDiv(remainingMillis, 1000L))
+                .build();
     }
 }
