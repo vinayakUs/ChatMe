@@ -15,6 +15,8 @@ import com.chatme.registration.session.SessionMetadata;
 import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 import com.google.i18n.phonenumbers.Phonenumber;
+import com.mongodb.MongoSocketException;
+import com.mongodb.MongoTimeoutException;
 
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
@@ -80,6 +82,11 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                     .build());
             responseObserver.onCompleted();
 
+        } catch (MongoTimeoutException | MongoSocketException e) {
+            log.error("MongoDB unavailable", e);
+            responseObserver.onError(Status.UNAVAILABLE
+                    .withDescription("Registration service temporarily unavailable")
+                    .asRuntimeException());
         } catch (Exception e) {
             log.error("Failed to create registration session", e);
             responseObserver.onError(Status.INTERNAL

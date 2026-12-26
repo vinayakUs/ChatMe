@@ -16,7 +16,7 @@ local fullAt = tonumber(bucket[1])
 local lastAt = tonumber(bucket[2])
 
 -- Validate existing bucket state
-if fullAt or lastAt then
+if bucket[1] or bucket[2] then
 
     if not fullAt or not lastAt then
         return redis.error_reply("Invalid rate limit bucket state")

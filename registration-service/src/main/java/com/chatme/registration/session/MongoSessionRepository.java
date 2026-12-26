@@ -5,7 +5,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.index.Index;
 import org.springframework.stereotype.Repository;
 import org.bson.BsonBinarySubType;
 import org.bson.Document;
@@ -13,6 +16,8 @@ import org.bson.types.Binary;
 
 import com.google.protobuf.ByteString;
 import com.mongodb.client.MongoCollection;
+import com.mongodb.client.model.IndexOptions;
+import com.mongodb.client.model.Indexes;
 
 @Repository
 public class MongoSessionRepository implements SessionRepository {
@@ -23,6 +28,10 @@ public class MongoSessionRepository implements SessionRepository {
     public MongoSessionRepository(Clock clock, MongoTemplate mongoTemplate) {
         this.clock = clock;
         this.collection = mongoTemplate.getCollection(COLLECTION_NAME);
+
+        this.collection.createIndex(
+                Indexes.ascending("expiresAt"),
+                new IndexOptions().name("session_expiration_idx").expireAfter(0L, TimeUnit.SECONDS));
     }
 
     @Override

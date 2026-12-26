@@ -1,9 +1,12 @@
 spring:
   application:
     name: registration-service
+  data:
+    redis:
+      url: rediss://default:Q68GHFA1AhE30Ia7imPYb9ps@registration-void-mold.cedar.cloud.layerbase.dev:6379
   mongodb:
     uri: 'mongodb+srv://radhikaandrew12:OqoPAI7v1RbzxYk5@cluster0.d8oijv3.mongodb.net/'
-    database: 'registration-session' 
+    database: 'registration' 
 hlr:
   url: https://testing.hlrlookup.com/apiv2/hlr
   api-key: speedtest
