@@ -3,6 +3,7 @@ package com.chatme.registration.service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,6 +17,7 @@ import com.chatme.registration.session.SessionMetadata;
 import com.chatme.registration.session.SessionRepository;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 import com.google.i18n.phonenumbers.Phonenumber;
+import com.google.protobuf.ByteString;
 
 @Service
 public class RegistrationService {
@@ -67,5 +69,9 @@ public class RegistrationService {
                 .setNextSmsSeconds(0)
                 .setExpiresInSeconds(Math.ceilDiv(remainingMillis, 1000L))
                 .build();
+    }
+
+    public Optional<RegistrationSession> getRegistrationSession(ByteString sessionId) {
+        return repository.getSession(sessionId).filter(session -> session.getExpirationEpochMillis() > clock.millis());
     }
 }

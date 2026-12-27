@@ -1,6 +1,7 @@
 package com.chatme.registration.rpc;
 
 import java.time.Duration;
+import java.util.Optional;
 
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -91,6 +92,53 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
             log.error("Failed to create registration session", e);
             responseObserver.onError(Status.INTERNAL
                     .withDescription("Failed to create registration session")
+                    .asRuntimeException());
+        }
+    }
+
+    @Override
+    public void getRegistrationSession(
+            GetRegistrationSessionRequest request, StreamObserver<GetRegistrationSessionResponse> responseObserver) {
+        try {
+            if (request.getSessionId().size() != 16) {
+                responseObserver.onError(Status.INVALID_ARGUMENT
+                        .withDescription("Invalid session ID")
+                        .asRuntimeException());
+                return;
+            }
+
+            final Optional<RegistrationSession> session =
+                    registrationService.getRegistrationSession(request.getSessionId());
+
+            if (session.isEmpty()) {
+                responseObserver.onNext(GetRegistrationSessionResponse.newBuilder()
+                        .setError(GetRegistrationSessionError.newBuilder()
+                                .setError(GetRegistrationSessionError.ErrorType.SESSION_NOT_FOUND)
+                                .build())
+                        .build());
+
+                responseObserver.onCompleted();
+                return;
+            }
+
+            responseObserver.onNext(GetRegistrationSessionResponse.newBuilder()
+                    .setResponse(registrationService.buildSessionMetadata(session.get()))
+                    .build());
+
+            responseObserver.onCompleted();
+
+        } catch (MongoTimeoutException | MongoSocketException e) {
+            log.error("MongoDB unavailable", e);
+
+            responseObserver.onError(Status.UNAVAILABLE
+                    .withDescription("Registration service temporarily unavailable")
+                    .asRuntimeException());
+
+        } catch (Exception e) {
+            log.error("Failed to retrieve registration session", e);
+
+            responseObserver.onError(Status.INTERNAL
+                    .withDescription("Failed to retrieve registration session")
                     .asRuntimeException());
         }
     }

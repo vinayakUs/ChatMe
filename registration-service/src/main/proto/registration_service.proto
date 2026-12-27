@@ -9,6 +9,9 @@ service RegistrationService {
   rpc CreateRegistrationSession(CreateRegistrationSessionRequest)
       returns (CreateRegistrationSessionResponse);
 
+  rpc GetRegistrationSession(GetRegistrationSessionRequest)
+      returns (GetRegistrationSessionResponse);
+
 }
 
 message CreateRegistrationSessionRequest {
@@ -18,7 +21,9 @@ message CreateRegistrationSessionRequest {
   string mcc = 4;
   string mnc = 5;
 }
-
+message GetRegistrationSessionRequest {
+    bytes session_id = 1;
+}
 message CreateRegistrationSessionResponse {
   oneof result {
     RegistrationSessionResponse response = 1;
@@ -34,7 +39,12 @@ message RegistrationSessionResponse {
   optional int64 next_sms_seconds = 5;
   int64 expires_in_seconds = 6;
 }
-
+message GetRegistrationSessionResponse {
+    oneof result {
+        RegistrationSessionResponse response = 1;
+        GetRegistrationSessionError error = 2;
+    }
+}
 message CreateRegistrationSessionError {
   enum ErrorType {
     UNSPECIFIED = 0;
@@ -44,4 +54,12 @@ message CreateRegistrationSessionError {
   ErrorType error = 1;
   bool may_retry = 2;
   optional int64 retry_after_seconds = 3;
+}
+message GetRegistrationSessionError {
+    enum ErrorType {
+        UNSPECIFIED = 0;
+        SESSION_NOT_FOUND = 1;
+    }
+
+    ErrorType error = 1;
 }

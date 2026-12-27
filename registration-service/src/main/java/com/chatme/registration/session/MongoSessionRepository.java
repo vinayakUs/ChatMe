@@ -1,9 +1,12 @@
 package com.chatme.registration.session;
 
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
+import java.nio.file.DirectoryStream.Filter;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -15,7 +18,9 @@ import org.bson.Document;
 import org.bson.types.Binary;
 
 import com.google.protobuf.ByteString;
+import com.google.protobuf.InvalidProtocolBufferException;
 import com.mongodb.client.MongoCollection;
+import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.IndexOptions;
 import com.mongodb.client.model.Indexes;
 
@@ -62,5 +67,25 @@ public class MongoSessionRepository implements SessionRepository {
         }
 
         return session;
+    }
+
+    @Override
+    public Optional<RegistrationSession> getSession(ByteString sessionId) {
+        Binary id = new Binary(BsonBinarySubType.UUID_STANDARD, sessionId.toByteArray());
+        final Document document = collection.find(Filters.eq("_id", id)).first();
+
+        if (document.isEmpty()) {
+            return Optional.empty();
+        }
+        final Binary data = document.get("data", Binary.class);
+
+        if (data == null) {
+            throw new IllegalStateException("Registration session data is missing");
+        }
+        try {
+            return Optional.of(RegistrationSession.parseFrom(data.getData()));
+        } catch (InvalidProtocolBufferException e) {
+            throw new IllegalStateException("Failed to deserialize registration session", e);
+        }
     }
 }
