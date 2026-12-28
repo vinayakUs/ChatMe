@@ -13,6 +13,7 @@ import com.chatme.registration.ratelimit.RateLimitStrategy;
 import com.chatme.registration.ratelimit.key.SessionCreationKey;
 import com.chatme.registration.rpc.RegistrationSessionResponse;
 import com.chatme.registration.session.RegistrationSession;
+import com.chatme.registration.session.SessionExpiredException;
 import com.chatme.registration.session.SessionMetadata;
 import com.chatme.registration.session.SessionRepository;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
@@ -55,10 +56,10 @@ public class RegistrationService {
         return repository.createSession(e164, sessionMetadata, clock.instant().plus(sessionTtl));
     }
 
-    public RegistrationSessionResponse buildSessionMetadata(RegistrationSession session) {
+    public RegistrationSessionResponse buildSessionMetadata(RegistrationSession session) throws SessionExpiredException {
         final long remainingMillis = session.getExpirationEpochMillis() - clock.millis();
         if (remainingMillis <= 0) {
-            throw new IllegalStateException("Registration session has expired");
+            throw new SessionExpiredException();
         }
 
         return RegistrationSessionResponse.newBuilder()
@@ -72,6 +73,6 @@ public class RegistrationService {
     }
 
     public Optional<RegistrationSession> getRegistrationSession(ByteString sessionId) {
-        return repository.getSession(sessionId).filter(session -> session.getExpirationEpochMillis() > clock.millis());
+        return repository.getSession(sessionId);
     }
 }

@@ -74,7 +74,7 @@ public class MongoSessionRepository implements SessionRepository {
         Binary id = new Binary(BsonBinarySubType.UUID_STANDARD, sessionId.toByteArray());
         final Document document = collection.find(Filters.eq("_id", id)).first();
 
-        if (document.isEmpty()) {
+        if (document == null) {
             return Optional.empty();
         }
         final Binary data = document.get("data", Binary.class);

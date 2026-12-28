@@ -12,6 +12,7 @@ import com.chatme.registration.ratelimit.RateLimitExceededException;
 import com.chatme.registration.rpc.CreateRegistrationSessionError.ErrorType;
 import com.chatme.registration.service.RegistrationService;
 import com.chatme.registration.session.RegistrationSession;
+import com.chatme.registration.session.SessionExpiredException;
 import com.chatme.registration.session.SessionMetadata;
 import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
@@ -134,7 +135,19 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                     .withDescription("Registration service temporarily unavailable")
                     .asRuntimeException());
 
-        } catch (Exception e) {
+        } 
+        catch(SessionExpiredException ex){
+                    responseObserver.onNext(
+            GetRegistrationSessionResponse.newBuilder()
+                    .setError(GetRegistrationSessionError.newBuilder()
+                            .setError(GetRegistrationSessionError
+                                    .ErrorType.SESSION_NOT_FOUND))
+                    .build());
+
+    responseObserver.onCompleted();
+
+        }
+        catch (Exception e) {
             log.error("Failed to retrieve registration session", e);
 
             responseObserver.onError(Status.INTERNAL
