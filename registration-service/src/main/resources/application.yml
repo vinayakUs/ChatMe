@@ -15,9 +15,22 @@ hlr:
 registration:
   session:
     ttl: 10m
-    
+  sender:
+    local:
+      ttl: 3m
   rate-limit:
     session-creation:
       max-capacity: 5
       permit-regeneration-period: 1m
       min-delay: 10s
+
+    send-sms-phone:
+      max-capacity: 5
+      permit-regeneration-period: 15m
+      min-delay: 30s
+
+    send-sms-session:
+      delays:
+        - 30s
+        - 1m
+        - 2m

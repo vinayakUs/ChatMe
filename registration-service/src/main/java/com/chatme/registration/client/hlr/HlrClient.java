@@ -20,11 +20,8 @@ public class HlrClient {
     private final String hlrUrl;
     private final ObjectMapper objectMapper;
 
-    public HlrClient(
-            RestClient restClient,
-            @Value("${hlr.api-key}") String apiKey,
-            @Value("${hlr.api-secret}") String apiSecret,
-            @Value("${hlr.url}") String hlrUrl,
+    public HlrClient(RestClient restClient, @Value("${hlr.api-key}") String apiKey,
+            @Value("${hlr.api-secret}") String apiSecret, @Value("${hlr.url}") String hlrUrl,
             ObjectMapper objectMapper) {
         this.restClient = restClient;
         this.apiKey = apiKey;
@@ -37,14 +34,8 @@ public class HlrClient {
 
         String number = phoneNumber.replaceFirst("^\\+", "");
 
-        JsonNode response = restClient
-                .post()
-                .uri(hlrUrl)
-                .contentType(MediaType.APPLICATION_JSON)
-                .accept(MediaType.APPLICATION_JSON)
-                .body(buildRequest(phoneNumber))
-                .retrieve()
-                .body(JsonNode.class);
+        JsonNode response = restClient.post().uri(hlrUrl).contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON).body(buildRequest(phoneNumber)).retrieve().body(JsonNode.class);
 
         return parseResponse(response, number);
     }
@@ -64,18 +55,7 @@ public class HlrClient {
     }
 
     private Map<String, Object> buildRequest(String phoneNumber) {
-        return Map.of(
-                "api_key", apiKey,
-                "api_secret", apiSecret,
-                "requests",
-                        List.of(Map.of(
-                                "telephone_number",
-                                phoneNumber,
-                                "save_to_cache",
-                                "NO",
-                                "cache_days_global",
-                                0,
-                                "cache_days_private",
-                                0)));
+        return Map.of("api_key", apiKey, "api_secret", apiSecret, "requests", List.of(Map.of("telephone_number",
+                phoneNumber, "save_to_cache", "NO", "cache_days_global", 0, "cache_days_private", 0)));
     }
 }

@@ -1,33 +1,35 @@
 package com.chatme.registration.rpc;
 
-import java.time.Duration;
-import java.util.Optional;
-
-import org.apache.commons.lang3.StringUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Service;
-
 import com.chatme.registration.ratelimit.RateLimitExceededException;
 import com.chatme.registration.rpc.CreateRegistrationSessionError.ErrorType;
 import com.chatme.registration.service.RegistrationService;
 import com.chatme.registration.session.RegistrationSession;
+import com.chatme.registration.session.SessionAlreadyVerifiedException;
 import com.chatme.registration.session.SessionExpiredException;
 import com.chatme.registration.session.SessionMetadata;
+import com.chatme.registration.session.SessionNotFoundException;
 import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 import com.google.i18n.phonenumbers.Phonenumber;
 import com.mongodb.MongoSocketException;
 import com.mongodb.MongoTimeoutException;
-
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 
+import java.time.Duration;
+import java.util.Optional;
+import org.apache.commons.lang3.StringUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
 @Service
 public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.RegistrationServiceImplBase {
+
     private static final Logger log = LoggerFactory.getLogger(RegistrationServiceGrpcEndpoint.class);
 
     private final RegistrationService registrationService;
+
     private static final PhoneNumberUtil PHONE_UTILS = PhoneNumberUtil.getInstance();
 
     public RegistrationServiceGrpcEndpoint(RegistrationService registrationService) {
@@ -38,12 +40,12 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
     public void createRegistrationSession(
             CreateRegistrationSessionRequest request,
             StreamObserver<CreateRegistrationSessionResponse> responseObserver) {
-
         try {
             if (StringUtils.isBlank(request.getRateLimitCollationKey())) {
                 responseObserver.onError(Status.INVALID_ARGUMENT
                         .withDescription("Rate limit collation key is required")
                         .asRuntimeException());
+
                 return;
             }
 
@@ -51,6 +53,7 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
 
             if (!PHONE_UTILS.isValidNumber(phoneNumber)) {
                 handleInvalidPhoneNumber(responseObserver);
+
                 return;
             }
 
@@ -62,7 +65,6 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                             .setMnc(request.getMnc())
                             .setMcc(request.getMcc())
                             .build());
-
             responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
                     .setResponse(registrationService.buildSessionMetadata(session))
                     .build());
@@ -70,15 +72,14 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
 
         } catch (NumberParseException e) {
             handleInvalidPhoneNumber(responseObserver);
+
             return;
         } catch (RateLimitExceededException ex) {
             var error = CreateRegistrationSessionError.newBuilder()
                     .setError(ErrorType.RATE_LIMITED)
                     .setMayRetry(true);
-
             ex.getRetryAfter()
                     .ifPresent(duration -> error.setRetryAfterSeconds(Math.ceilDiv(duration.toMillis(), 1000L)));
-
             responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
                     .setError(error.build())
                     .build());
@@ -86,11 +87,13 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
 
         } catch (MongoTimeoutException | MongoSocketException e) {
             log.error("MongoDB unavailable", e);
+
             responseObserver.onError(Status.UNAVAILABLE
                     .withDescription("Registration service temporarily unavailable")
                     .asRuntimeException());
         } catch (Exception e) {
             log.error("Failed to create registration session", e);
+
             responseObserver.onError(Status.INTERNAL
                     .withDescription("Failed to create registration session")
                     .asRuntimeException());
@@ -105,6 +108,7 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                 responseObserver.onError(Status.INVALID_ARGUMENT
                         .withDescription("Invalid session ID")
                         .asRuntimeException());
+
                 return;
             }
 
@@ -119,6 +123,7 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                         .build());
 
                 responseObserver.onCompleted();
+
                 return;
             }
 
@@ -135,23 +140,82 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                     .withDescription("Registration service temporarily unavailable")
                     .asRuntimeException());
 
-        } 
-        catch(SessionExpiredException ex){
-                    responseObserver.onNext(
-            GetRegistrationSessionResponse.newBuilder()
+        } catch (SessionExpiredException ex) {
+            responseObserver.onNext(GetRegistrationSessionResponse.newBuilder()
                     .setError(GetRegistrationSessionError.newBuilder()
-                            .setError(GetRegistrationSessionError
-                                    .ErrorType.SESSION_NOT_FOUND))
+                            .setError(GetRegistrationSessionError.ErrorType.SESSION_NOT_FOUND))
                     .build());
 
-    responseObserver.onCompleted();
+            responseObserver.onCompleted();
 
-        }
-        catch (Exception e) {
+        } catch (Exception e) {
             log.error("Failed to retrieve registration session", e);
 
             responseObserver.onError(Status.INTERNAL
                     .withDescription("Failed to retrieve registration session")
+                    .asRuntimeException());
+        }
+    }
+
+    @Override
+    public void sendVerificationCode(
+            SendVerificationCodeRequest request, StreamObserver<SendVerificationCodeResponse> responseObserver) {
+        try {
+            if (request.getSessionId().size() != 16) {
+                responseObserver.onError(Status.INVALID_ARGUMENT
+                        .withDescription("Invalid session ID")
+                        .asRuntimeException());
+
+                return;
+            }
+
+            RegistrationSession session = registrationService.sendVerificationCode(request.getSessionId());
+            responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
+                    .setResponse(registrationService.buildSessionMetadata(session))
+                    .build());
+            responseObserver.onCompleted();
+
+            return;
+        } catch (SessionNotFoundException | SessionExpiredException e) {
+
+            final SendVerificationCodeError.Builder error = SendVerificationCodeError.newBuilder()
+                    .setError(SendVerificationCodeError.ErrorType.SESSION_NOT_FOUND)
+                    .setMayRetry(false);
+            responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
+                    .setError(error.build())
+                    .build());
+            responseObserver.onCompleted();
+
+        } catch (SessionAlreadyVerifiedException e) {
+
+            final SendVerificationCodeError.Builder error = SendVerificationCodeError.newBuilder()
+                    .setError(SendVerificationCodeError.ErrorType.ALREADY_VERIFIED)
+                    .setMayRetry(false);
+            responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
+                    .setError(error.build())
+                    .build());
+            responseObserver.onCompleted();
+
+        } catch (RateLimitExceededException e) {
+
+            final Optional<Duration> retryAfter = e.getRetryAfter();
+
+            final SendVerificationCodeError.ErrorType errorType = retryAfter.isPresent()
+                    ? SendVerificationCodeError.ErrorType.RATE_LIMITED
+                    : SendVerificationCodeError.ErrorType.ATTEMPTS_EXHAUSTED;
+
+            final SendVerificationCodeError.Builder error =
+                    SendVerificationCodeError.newBuilder().setError(errorType).setMayRetry(false);
+            responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
+                    .setError(error.build())
+                    .build());
+            responseObserver.onCompleted();
+
+        } catch (Exception e) {
+            log.error("Failed to send verification code", e);
+
+            responseObserver.onError(Status.INTERNAL
+                    .withDescription("Failed to send verification code")
                     .asRuntimeException());
         }
     }

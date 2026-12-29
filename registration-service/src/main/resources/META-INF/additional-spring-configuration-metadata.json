@@ -33,5 +33,30 @@
     "name": "registration.session.ttl",
     "type": "java.lang.String",
     "description": "A description for 'registration.session.ttl'"
+  },
+  {
+    "name": "registration.rate-limit.send-sms-phone.max-capacity",
+    "type": "java.lang.String",
+    "description": "A description for 'registration.rate-limit.send-sms-phone.max-capacity'"
+  },
+  {
+    "name": "registration.rate-limit.send-sms-phone.permit-regeneration-period",
+    "type": "java.lang.String",
+    "description": "A description for 'registration.rate-limit.send-sms-phone.permit-regeneration-period'"
+  },
+  {
+    "name": "registration.rate-limit.send-sms-session.delays",
+    "type": "java.util.List<java.time.Duration>",
+    "description": "Retry delays between SMS verification attempts."
+  },
+  {
+    "name": "registration.rate-limit.send-sms-phone.min-delay",
+    "type": "java.lang.String",
+    "description": "A description for 'registration.rate-limit.send-sms-phone.min-delay'"
+  },
+  {
+    "name": "registration.sender.local.ttl",
+    "type": "java.lang.String",
+    "description": "A description for 'registration.sender.local.ttl'"
   }
 ]}

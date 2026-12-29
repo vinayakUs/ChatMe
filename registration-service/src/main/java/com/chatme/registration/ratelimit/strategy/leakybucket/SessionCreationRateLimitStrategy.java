@@ -1,19 +1,17 @@
 package com.chatme.registration.ratelimit.strategy.leakybucket;
 
+import com.chatme.registration.ratelimit.config.LeakyBucketConfig;
+import com.chatme.registration.ratelimit.key.SessionCreationKey;
 import java.time.Clock;
-
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 
-import com.chatme.registration.ratelimit.config.LeakyBucketConfig;
-import com.chatme.registration.ratelimit.key.SessionCreationKey;
-
 public class SessionCreationRateLimitStrategy extends AbstractRedisLeakyBucketStrategy<SessionCreationKey> {
     private final String BUCKET_PREFIX = "session-creation";
 
-    public SessionCreationRateLimitStrategy(
-            Clock clock, StringRedisTemplate redisTemplate, LeakyBucketConfig config, RedisScript<Long> script) {
+    public SessionCreationRateLimitStrategy(Clock clock, StringRedisTemplate redisTemplate, LeakyBucketConfig config,
+            RedisScript<Long> script) {
         super(clock, redisTemplate, config, script);
     }
 
@@ -29,6 +27,6 @@ public class SessionCreationRateLimitStrategy extends AbstractRedisLeakyBucketSt
 
     @Override
     protected boolean shouldFailOpen() {
-        return true;
+        return false;
     }
 }

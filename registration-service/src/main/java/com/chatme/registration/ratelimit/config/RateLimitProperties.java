@@ -8,9 +8,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * RateLimitProperties
  */
 @ConfigurationProperties(prefix = "registration.rate-limit")
-public record RateLimitProperties(LeakyBucketConfig sessionCreation) {
+public record RateLimitProperties(LeakyBucketConfig sessionCreation, LeakyBucketConfig sendSmsPhone,
+        FixedDelayConfig sendSmsSession) {
 
     public RateLimitProperties {
         Objects.requireNonNull(sessionCreation, "Session creation rate limit configuration is required");
+        Objects.requireNonNull(sendSmsPhone, "SMS phone rate limit configuration is required");
+        Objects.requireNonNull(sendSmsSession, "SMS phone per Session limit configuration is required");
+
     }
 }
