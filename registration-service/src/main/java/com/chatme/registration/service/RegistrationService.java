@@ -36,6 +36,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class RegistrationService {
 
+    private static final int MAX_UPDATE_ATTEMPTS = 3;
+
     private final RateLimitStrategy<SessionCreationKey> sessionCreationRateLimiter;
     private final SessionRepository repository;
     private final Clock clock;
@@ -147,13 +149,11 @@ public class RegistrationService {
                 .setSessionId(session.getId())
                 .setPhoneNo(session.getE164())
                 .setVerified(session.getVerified())
-                // .setMayReqSms(true)
-                // .setNextSmsSeconds(0)
-                .setExpiresInSeconds(Math.ceilDiv(session.getCreatedEpochMillis() - now, 1000L));
+                .setExpiresInSeconds(Math.ceilDiv(session.getExpirationEpochMillis() - now, 1000L));
 
         nextSms.filter(next -> next.toEpochMilli() < session.getExpirationEpochMillis())
                 .ifPresent(next -> {
-                    final long delayMillis = Math.max(now, next.toEpochMilli() - now);
+                    final long delayMillis = Math.max(0L, next.toEpochMilli() - now);
                     sessionBuilder.setMayReqSms(true).setNextSmsSeconds(Math.ceilDiv(delayMillis, 1000L));
                 });
 
@@ -176,7 +176,7 @@ public class RegistrationService {
     private RegistrationSession updateSession(VersionedSession current, RegistrationSession changes)
             throws SessionNotFoundException, SessionExpiredException {
 
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < MAX_UPDATE_ATTEMPTS; i++) {
             if (i > 0) {
                 current = loadVersionedSession(current.session().getId());
             }

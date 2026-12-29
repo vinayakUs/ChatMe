@@ -47,7 +47,7 @@ public class LocalVerificationCodeSender implements VerificationCodeSender {
     }
 
     @Override
-    public AttemptData sendVerificationCode(String e164, ByteString sessionId, ByteString attemptId)
+    public synchronized AttemptData sendVerificationCode(String e164, ByteString sessionId, ByteString attemptId)
             throws VerificationCodeDeliveryException {
         final String code = generateCode();
         final ByteString senderData = generateHmac(sessionId, attemptId, code);

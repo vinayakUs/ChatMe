@@ -2,6 +2,7 @@ package com.chatme.registration.rpc;
 
 import com.chatme.registration.ratelimit.RateLimitExceededException;
 import com.chatme.registration.rpc.CreateRegistrationSessionError.ErrorType;
+import com.chatme.registration.sender.VerificationCodeDeliveryException;
 import com.chatme.registration.service.RegistrationService;
 import com.chatme.registration.session.RegistrationSession;
 import com.chatme.registration.session.SessionAlreadyVerifiedException;
@@ -21,6 +22,7 @@ import java.util.Optional;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -205,12 +207,29 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                     : SendVerificationCodeError.ErrorType.ATTEMPTS_EXHAUSTED;
 
             final SendVerificationCodeError.Builder error =
-                    SendVerificationCodeError.newBuilder().setError(errorType).setMayRetry(false);
+                    SendVerificationCodeError.newBuilder().setError(errorType).setMayRetry(retryAfter.isPresent());
             responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
                     .setError(error.build())
                     .build());
             responseObserver.onCompleted();
 
+        } catch (VerificationCodeDeliveryException e) {
+
+            responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
+                    .setError(SendVerificationCodeError.newBuilder()
+                            .setError(SendVerificationCodeError.ErrorType.DELIVERY_FAILED)
+                            .setMayRetry(e.isRetryable()))
+                    .build());
+
+            responseObserver.onCompleted();
+
+        } catch (RedisConnectionFailureException | MongoTimeoutException | MongoSocketException e) {
+
+            log.error("Registration dependency unavailable", e);
+
+            responseObserver.onError(Status.UNAVAILABLE
+                    .withDescription("Registration service temporarily unavailable")
+                    .asRuntimeException());
         } catch (Exception e) {
             log.error("Failed to send verification code", e);
 
