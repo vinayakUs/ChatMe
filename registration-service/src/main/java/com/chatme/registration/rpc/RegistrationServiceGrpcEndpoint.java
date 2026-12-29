@@ -208,6 +208,8 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
 
             final SendVerificationCodeError.Builder error =
                     SendVerificationCodeError.newBuilder().setError(errorType).setMayRetry(retryAfter.isPresent());
+            retryAfter.ifPresent(duration -> error.setRetryAfterSeconds(Math.ceilDiv(duration.toMillis(), 1000L)));
+
             responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
                     .setError(error.build())
                     .build());
