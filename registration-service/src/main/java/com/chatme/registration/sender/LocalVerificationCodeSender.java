@@ -14,7 +14,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-import com.chatme.registration.rpc.RegistrationServiceGrpcEndpoint;
 import com.chatme.registration.session.RegistrationAttempt;
 import com.google.protobuf.ByteString;
 
@@ -122,27 +121,12 @@ public class LocalVerificationCodeSender implements VerificationCodeSender {
     }
 
     @Override
-    public VerificationResult checkVerificationCode(ByteString sessionId, RegistrationAttempt attempt,
-            String verificationCode) {
-
-    final ByteString expectedHmac = attempt.getSenderData();
-
-    if (expectedHmac.isEmpty()) {
-        throw new IllegalStateException(
-                "Missing local verification data");
-    }
-    final ByteString actualHmac = generateHmac(
-            sessionId,
-            attempt.getAttemptId(),
-            verificationCode);
-
-    final boolean matched = MessageDigest.isEqual(
-            expectedHmac.toByteArray(),
-            actualHmac.toByteArray());
-
-    return matched
-            ? VerificationResult.APPROVED
-            : VerificationResult.INVALID_CODE;
-
+    public boolean checkVerificationCode(
+            ByteString sessionId, RegistrationAttempt attempt, String verificationCode) {
+        if (attempt.getSenderData().isEmpty()) {
+            throw new IllegalStateException("Missing local verification data");
+        }
+        final ByteString actual = generateHmac(sessionId, attempt.getAttemptId(), verificationCode);
+        return MessageDigest.isEqual(attempt.getSenderData().toByteArray(), actual.toByteArray());
     }
 }

@@ -1,6 +1,7 @@
 package com.chatme.registration.sender;
 
 import com.chatme.registration.session.RegistrationAttempt;
+import com.chatme.registration.session.CodeUnavailableException;
 import com.google.protobuf.ByteString;
 
 public interface VerificationCodeSender {
@@ -13,9 +14,10 @@ public interface VerificationCodeSender {
             ByteString attemptId)
             throws VerificationCodeDeliveryException;
 
-    VerificationResult checkVerificationCode(
+    /** Returns false only for a completed, unsuccessful check. */
+    boolean checkVerificationCode(
             ByteString sessionId,
             RegistrationAttempt attempt,
-            String verificationCode);
+            String verificationCode) throws CodeUnavailableException;
 
 }

@@ -16,7 +16,7 @@ import com.chatme.registration.sender.VerificationCodeDeliveryException;
 import com.chatme.registration.sender.VerificationCodeSender;
 import com.chatme.registration.sender.VerificationOutcomeUnknownException;
 import com.chatme.registration.sender.VerificationProviderException;
-import com.chatme.registration.sender.VerificationResult;
+import com.chatme.registration.session.CodeUnavailableException;
 import com.chatme.registration.session.FailureReason;
 import com.chatme.registration.session.RegistrationAttempt;
 import com.google.protobuf.ByteString;
@@ -85,81 +85,83 @@ public class TwilioVerificationCodeSender implements VerificationCodeSender {
 
         return new AttemptData(ByteString.EMPTY, response.sid(), properties.ttl());
     }
-@Override
-public VerificationResult checkVerificationCode(
-        ByteString sessionId,
-        RegistrationAttempt attempt,
-        String verificationCode) {
 
-    if (StringUtils.isBlank(attempt.getRemoteId())) {
-        throw new IllegalStateException(
-                "Missing Twilio verification SID");
-    }
+    @Override
+    public boolean checkVerificationCode(
+            ByteString sessionId,
+            RegistrationAttempt attempt,
+            String verificationCode) throws CodeUnavailableException {
 
-    final MultiValueMap<String, String> form =
-            new LinkedMultiValueMap<>();
+        if (StringUtils.isBlank(attempt.getRemoteId())) {
+            throw new IllegalStateException(
+                    "Missing Twilio verification SID");
+        }
 
-    form.add("VerificationSid", attempt.getRemoteId());
-    form.add("Code", verificationCode);
+        final MultiValueMap<String, String> form =
+                new LinkedMultiValueMap<>();
 
-    final TwilioVerificationResponse response;
+        form.add("VerificationSid", attempt.getRemoteId());
+        form.add("Code", verificationCode);
 
-    try {
-        response = restClient.post()
-                .uri(VERIFICATION_CHECK_URL, properties.serviceSid())
-                .headers(headers -> headers.setBasicAuth(
-                        properties.accountSid(),
-                        properties.authToken()))
-                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .body(form)
-                .retrieve()
-                .body(TwilioVerificationResponse.class);
+        final TwilioVerificationResponse response;
 
-    } catch (HttpClientErrorException ex) {
+        try {
+            response = restClient.post()
+                    .uri(VERIFICATION_CHECK_URL, properties.serviceSid())
+                    .headers(headers -> headers.setBasicAuth(
+                            properties.accountSid(),
+                            properties.authToken()))
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .body(TwilioVerificationResponse.class);
 
-        return switch (ex.getStatusCode().value()) {
+        } catch (HttpClientErrorException ex) {
 
-            case 404 -> VerificationResult.UNAVAILABLE;
+            if (ex.getStatusCode().value() == 408) {
+                throw new VerificationOutcomeUnknownException("Twilio verification timed out", ex);
+            }
+            if (ex.getStatusCode().value() == 404 || isCheckLimitReached(ex)) {
+                throw new CodeUnavailableException();
+            }
+            throw new VerificationProviderException("Twilio rejected the verification request", ex);
 
-            case 408 -> throw new VerificationOutcomeUnknownException(
-                    "Twilio verification timed out", ex);
+        } catch (RestClientException ex) {
 
-            default -> throw new VerificationProviderException(
-                    "Twilio rejected the verification request", ex);
+            throw new VerificationOutcomeUnknownException(
+                    "Unable to determine verification outcome", ex);
+        }
+
+        if (response == null
+                || StringUtils.isBlank(response.status())
+                || !attempt.getRemoteId().equals(response.sid())) {
+
+            throw new VerificationOutcomeUnknownException(
+                    "Unexpected Twilio verification response");
+        }
+
+        return switch (response.status()) {
+            case "approved" -> true;
+            case "pending" -> false;
+            case "expired", "max_attempts_reached", "canceled", "deleted", "failed" ->
+                    throw new CodeUnavailableException();
+            default -> throw new VerificationOutcomeUnknownException("Unknown Twilio verification status");
         };
-
-    } catch (RestClientException ex) {
-
-        throw new VerificationOutcomeUnknownException(
-                "Unable to determine verification outcome", ex);
     }
 
-    if (response == null
-            || StringUtils.isBlank(response.status())
-            || !attempt.getRemoteId().equals(response.sid())) {
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+    private record TwilioError(int code) {}
 
-        throw new VerificationOutcomeUnknownException(
-                "Unexpected Twilio verification response");
+    private static boolean isCheckLimitReached(HttpClientErrorException ex) {
+        try {
+            final TwilioError error = ex.getResponseBodyAs(TwilioError.class);
+            return error != null && error.code() == 60202;
+        } catch (RestClientException | IllegalStateException ignored) {
+            // An unreadable provider error must never be treated as an incorrect OTP.
+            return false;
+        }
     }
 
-    return switch (response.status()) {
-
-        case "approved" -> VerificationResult.APPROVED;
-
-        case "pending" -> VerificationResult.INVALID_CODE;
-
-        case "expired" -> VerificationResult.EXPIRED;
-
-        case "max_attempts_reached" ->
-                VerificationResult.ATTEMPTS_EXHAUSTED;
-
-        case "canceled", "deleted", "failed" ->
-                VerificationResult.UNAVAILABLE;
-
-        default -> throw new VerificationOutcomeUnknownException(
-                "Unknown Twilio verification status");
-    };
-}
     private VerificationCodeDeliveryException mapClientError(HttpClientErrorException ex) {
 
         return switch (ex.getStatusCode().value()) {

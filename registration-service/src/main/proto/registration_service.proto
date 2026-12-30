@@ -55,6 +55,8 @@ message RegistrationSessionResponse {
   bool           may_req_sms        = 4;
   optional int64 next_sms_seconds   = 5;
   int64          expires_in_seconds = 6;
+  // Absent when no check is possible. Zero means a check is allowed now.
+  optional int64 next_code_check_seconds = 7;
 }
 
 message GetRegistrationSessionResponse {
@@ -105,6 +107,8 @@ message SendVerificationCodeError {
   optional int64 retry_after_seconds = 3;
 }
 
+// A completed check returns response. Inspect response.verified for the result.
+// An error means the check could not be completed.
 message CheckVerificationCodeResponse {
     oneof result {
         RegistrationSessionResponse response = 1;
@@ -118,10 +122,11 @@ message CheckVerificationCodeError {
         UNSPECIFIED = 0;
         SESSION_NOT_FOUND = 1;
         CODE_NOT_REQUESTED = 2;
-        INVALID_CODE = 3;
+        reserved 3, 6;
+        reserved "INVALID_CODE", "ATTEMPTS_EXHAUSTED";
         CODE_EXPIRED = 4;
+        // may_retry=false when the session has exhausted its check budget.
         RATE_LIMITED = 5;
-        ATTEMPTS_EXHAUSTED = 6;
         CODE_UNAVAILABLE = 7;
     }
 

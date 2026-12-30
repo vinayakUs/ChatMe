@@ -12,7 +12,9 @@ import com.chatme.registration.session.SessionAlreadyVerifiedException;
 import com.chatme.registration.session.SessionExpiredException;
 import com.chatme.registration.session.SessionMetadata;
 import com.chatme.registration.session.SessionNotFoundException;
-import com.chatme.registration.session.VerificationCheckException;
+import com.chatme.registration.session.NoCodeSentException;
+import com.chatme.registration.session.AttemptExpiredException;
+import com.chatme.registration.session.CodeUnavailableException;
 import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 import com.google.i18n.phonenumbers.Phonenumber;
@@ -294,39 +296,16 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
         } catch (SessionNotFoundException | SessionExpiredException e) {
 
             sendCheckError(
-                    responseObserver, CheckVerificationCodeError.ErrorType.SESSION_NOT_FOUND, false, Optional.empty());
+                    responseObserver, CheckVerificationCodeError.ErrorType.SESSION_NOT_FOUND, Optional.empty());
 
-        } catch (VerificationCheckException e) {
-
-            final CheckVerificationCodeError.ErrorType errorType =
-                    switch (e.getReason()) {
-                        case CODE_NOT_REQUESTED -> CheckVerificationCodeError.ErrorType.CODE_NOT_REQUESTED;
-
-                        case INVALID_CODE -> CheckVerificationCodeError.ErrorType.INVALID_CODE;
-
-                        case CODE_EXPIRED -> CheckVerificationCodeError.ErrorType.CODE_EXPIRED;
-
-                        case ATTEMPTS_EXHAUSTED -> CheckVerificationCodeError.ErrorType.ATTEMPTS_EXHAUSTED;
-
-                        case CODE_UNAVAILABLE -> CheckVerificationCodeError.ErrorType.CODE_UNAVAILABLE;
-                    };
-
-            sendCheckError(
-                    responseObserver,
-                    errorType,
-                    e.getReason() == VerificationCheckException.Reason.INVALID_CODE,
-                    Optional.empty());
-
+        } catch (NoCodeSentException e) {
+            sendCheckError(responseObserver, CheckVerificationCodeError.ErrorType.CODE_NOT_REQUESTED, Optional.empty());
+        } catch (AttemptExpiredException e) {
+            sendCheckError(responseObserver, CheckVerificationCodeError.ErrorType.CODE_EXPIRED, Optional.empty());
+        } catch (CodeUnavailableException e) {
+            sendCheckError(responseObserver, CheckVerificationCodeError.ErrorType.CODE_UNAVAILABLE, Optional.empty());
         } catch (RateLimitExceededException e) {
-
-            final Optional<Duration> retryAfter = e.getRetryAfter();
-
-            final CheckVerificationCodeError.ErrorType errorType = retryAfter.isPresent()
-                    ? CheckVerificationCodeError.ErrorType.RATE_LIMITED
-                    : CheckVerificationCodeError.ErrorType.ATTEMPTS_EXHAUSTED;
-
-            sendCheckError(responseObserver, errorType, retryAfter.isPresent(), retryAfter);
-
+            sendCheckError(responseObserver, CheckVerificationCodeError.ErrorType.RATE_LIMITED, e.getRetryAfter());
         } catch (VerificationOutcomeUnknownException e) {
 
             log.warn("Verification outcome unknown");
@@ -359,11 +338,10 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
     private void sendCheckError(
             StreamObserver<CheckVerificationCodeResponse> responseObserver,
             CheckVerificationCodeError.ErrorType errorType,
-            boolean mayRetry,
             Optional<Duration> retryAfter) {
 
         final CheckVerificationCodeError.Builder error =
-                CheckVerificationCodeError.newBuilder().setError(errorType).setMayRetry(mayRetry);
+                CheckVerificationCodeError.newBuilder().setError(errorType).setMayRetry(retryAfter.isPresent());
 
         retryAfter.ifPresent(
                 duration -> error.setRetryAfterSeconds(duration.getSeconds() + (duration.getNano() == 0 ? 0 : 1)));

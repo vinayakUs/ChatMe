@@ -3,14 +3,14 @@ spring:
     name: registration-service
   data:
     redis:
-      url: rediss://default:Q68GHFA1AhE30Ia7imPYb9ps@registration-void-mold.cedar.cloud.layerbase.dev:6379
+      url: ${REDIS_URL}
   mongodb:
-    uri: 'mongodb+srv://radhikaandrew12:OqoPAI7v1RbzxYk5@cluster0.d8oijv3.mongodb.net/'
-    database: 'registration' 
+    uri: ${MONGODB_URI}
+    database: 'registration'
 hlr:
   url: https://testing.hlrlookup.com/apiv2/hlr
-  api-key: speedtest
-  api-secret: speedtest
+  api-key: ${HLR_API_KEY:}
+  api-secret: ${HLR_API_SECRET:}
 
 registration:
   session:
@@ -19,11 +19,11 @@ registration:
     local:
       ttl: 3m
     twilio:
-      account-sid: AC46daf3c82b9d4a339c8e2705469f62ae
-      auth-token: f7b9e72af04fa5ad33c063667a413d2e
-      service-sid: VAa48783fc45d07a72bd4bb09ddf46717d
+      account-sid: ${TWILIO_ACCOUNT_SID}
+      auth-token: ${TWILIO_AUTH_TOKEN}
+      service-sid: ${TWILIO_SERVICE_SID}
       ttl: 3m
-# client secret w2vtMsvNdyEdgyhHnjobUr2wW6HZHLvQ
+
   rate-limit:
     session-creation:
       max-capacity: 5
@@ -40,12 +40,12 @@ registration:
         - 30s
         - 1m
         - 2m
-      
+
     check-verification-code-phone:
       max-capacity: 10
       permit-regeneration-period: 1m
       min-delay: 1s
 
     check-verification-code-session:
-      max-attempts: 5
-      min-delay: 1s
+      # Initial check plus four retries. Resending does not reset this limit.
+      delays: [1s, 1s, 1s, 1s]

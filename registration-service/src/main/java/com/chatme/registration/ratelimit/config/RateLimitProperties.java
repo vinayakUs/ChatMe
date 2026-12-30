@@ -13,7 +13,7 @@ public record RateLimitProperties(
         LeakyBucketConfig sendSmsPhone,
         FixedDelayConfig sendSmsSession,
         LeakyBucketConfig checkVerificationCodePhone,
-        VerificationCheckConfig checkVerificationCodeSession) {
+        FixedDelayConfig checkVerificationCodeSession) {
 
     public RateLimitProperties {
         Objects.requireNonNull(sessionCreation, "Session creation rate limit configuration is required");
