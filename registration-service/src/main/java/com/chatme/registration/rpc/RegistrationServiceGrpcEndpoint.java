@@ -2,6 +2,7 @@ package com.chatme.registration.rpc;
 
 import com.chatme.registration.ratelimit.RateLimitExceededException;
 import com.chatme.registration.rpc.CreateRegistrationSessionError.ErrorType;
+import com.chatme.registration.sender.SendOutcomeUnknownException;
 import com.chatme.registration.sender.VerificationCodeDeliveryException;
 import com.chatme.registration.service.RegistrationService;
 import com.chatme.registration.session.RegistrationSession;
@@ -135,8 +136,8 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
 
             responseObserver.onCompleted();
 
-        } catch (MongoTimeoutException | MongoSocketException e) {
-            log.error("MongoDB unavailable", e);
+        } catch (RedisConnectionFailureException | MongoTimeoutException | MongoSocketException e) {
+            log.error("Registration dependency unavailable", e);
 
             responseObserver.onError(Status.UNAVAILABLE
                     .withDescription("Registration service temporarily unavailable")
@@ -224,6 +225,14 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                     .build());
 
             responseObserver.onCompleted();
+
+        } catch (SendOutcomeUnknownException e) {
+
+            log.warn("Verification code delivery outcome unknown");
+
+            responseObserver.onError(Status.UNKNOWN
+                    .withDescription("Verification code delivery outcome unknown")
+                    .asRuntimeException());
 
         } catch (RedisConnectionFailureException | MongoTimeoutException | MongoSocketException e) {
 

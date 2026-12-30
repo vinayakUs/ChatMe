@@ -25,7 +25,6 @@ public class LocalVerificationCodeSender implements VerificationCodeSender {
     private final SecretKeySpec secretKey;
     private static final int MAX_MESSAGES = 256;
 
-     
     private static final Logger log = LoggerFactory.getLogger(LocalVerificationCodeSender.class);
 
     private final LinkedHashMap<ByteString, Message> inbox = new LinkedHashMap<>();
@@ -54,24 +53,25 @@ public class LocalVerificationCodeSender implements VerificationCodeSender {
     public synchronized AttemptData sendVerificationCode(String e164, ByteString sessionId, ByteString attemptId)
             throws VerificationCodeDeliveryException {
         final String code = generateCode();
+        log.info("[DEV OTP] Code: {} | Validity: {} seconds", code, ttl.toSeconds());
+
         final ByteString senderData = generateHmac(sessionId, attemptId, code);
         final String remoteId = "local-" + HexFormat.of().formatHex(attemptId.toByteArray());
         final long expiration = clock.instant().plus(ttl).toEpochMilli();
         removeExpiredMessages();
         inbox.remove(sessionId);
-                if (inbox.size() >= MAX_MESSAGES) {
+        if (inbox.size() >= MAX_MESSAGES) {
             inbox.remove(inbox.keySet().iterator().next());
         }
 
         inbox.put(sessionId, new Message(code, expiration));
 
         return new AttemptData(senderData, remoteId, ttl);
-
     }
 
     private String generateCode() {
-        String code = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
-        return code;
+      return String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
+       
     }
 
     private ByteString generateHmac(ByteString sessionId, ByteString attemptId, String code) {
