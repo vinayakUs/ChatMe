@@ -1,0 +1,10 @@
+syntax = "proto3";
+
+package registration.v1.twilio;
+
+option java_multiple_files = true;
+option java_package = "com.chatme.registration.sender.twilio";
+
+message TwilioVerifySessionData {
+    string verification_sid = 1;
+}

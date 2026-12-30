@@ -5,44 +5,60 @@ option java_multiple_files = true;
 option java_package = "com.chatme.registration.session";
 
 message RegistrationSession{
-    bytes id=2;
-    string e164=3;
-    int64 created_epoch_millis=4;
-    int64 expiration_epoch_millis=5;
-    SessionMetadata metadata=1;
+  bytes           id                      = 2;
+  string          e164                    = 3;
+  int64           created_epoch_millis    = 4;
+  int64           expiration_epoch_millis = 5;
+  SessionMetadata metadata                = 1;
 
-    repeated RegistrationAttempt registration_attempts = 6;
-    repeated FailedSendAttempt failed_attempts = 7;
-    bool verified = 8;
+  repeated RegistrationAttempt registration_attempts = 6;
+  repeated FailedSendAttempt   failed_attempts       = 7;
+  bool                         verified              = 8;
 
-    uint32 verification_check_count = 9;
-    int64 last_verification_check_epoch_millis = 10;
+  uint32 verification_check_count             = 9;
+  int64  last_verification_check_epoch_millis = 10;
 
 }
 
 message SessionMetadata {
-  bool account_exists_with_e164 = 1;
-  string mcc = 2;
-  string mnc = 3;
+  bool   account_exists_with_e164 = 1;
+  string mcc                      = 2;
+  string mnc                      = 3;
 }
 
 message RegistrationAttempt {
-  bytes attempt_id = 1;
-  int64 created_epoch_millis = 2;
-  string sender_name = 3;
-  int64 expiration_epoch_millis = 4;
+  bytes  attempt_id              = 1;
+  int64  created_epoch_millis    = 2;
+  string sender_name             = 3;
+  int64  expiration_epoch_millis = 4;
+  /**
+   * An opaque collection of bytes provided by senders when an attempt is created
+   * and presented to senders when a caller checks a verification code.
+   * Verification code senders can use this space to store whatever state they
+   * may need to check a verification code (the code itself, for example, or an
+   * upstream session ID) after an attempt has been created.
+   */
   bytes sender_data = 5;
+
+  /**
+   * A sender-specific identifier for this attempt. This may be an upstream
+   * session identifier, for example. The interpretation of this value
+   * will vary by sender. Senders that do not have remote session identifiers
+   * may leave this field blank. Remote session identifiers are not guaranteed
+   * to be unique.
+   */
   string remote_id = 6;
 }
 
 message FailedSendAttempt {
-  bytes attempt_id = 1;
-  int64 created_epoch_millis = 2;
-  string sender_name = 3;
-  FailureReason failure_reason = 4;
+  bytes         attempt_id           = 1;
+  int64         created_epoch_millis = 2;
+  string        sender_name          = 3;
+  FailureReason failure_reason       = 4;
 }
+
 enum FailureReason {
   UNSPECIFIED = 0; /** no failure reason has been explicitly assigned **/
-  REJECTED = 1; /** SMS provider received the request but explicitly refused to process it **/
+  REJECTED    = 1; /** SMS provider received the request but explicitly refused to process it **/
   UNAVAILABLE = 2; /** SMS provider is unable to process the request due to a technical or infrastructure issue **/
 }

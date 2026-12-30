@@ -37,6 +37,7 @@ public class MongoSessionRepository implements SessionRepository {
 
     @Override
     public RegistrationSession createSession(String e164, SessionMetadata metadata, Instant expiration) {
+
         final UUID sessionId = UUID.randomUUID();
 
         final byte[] sessionIdBytes = ByteBuffer.allocate(16).putLong(sessionId.getMostSignificantBits())

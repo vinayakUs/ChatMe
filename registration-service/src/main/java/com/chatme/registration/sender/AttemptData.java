@@ -1,28 +1,21 @@
 package com.chatme.registration.sender;
 
-import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 
-import com.google.protobuf.ByteString;
-
+/**
+ * Contains provider-specific information returned after
+ * successfully requesting a verification code.
+ *
+ * @param remoteId optional provider-specific delivery attempt identifier
+ * @param senderData opaque data required to verify the code later
+ */
 public record AttemptData(
-        ByteString senderData,
-        String remoteId,
-        Duration ttl) {
+        Optional<String> remoteId,
+        byte[] senderData) {
 
     public AttemptData {
-        Objects.requireNonNull(senderData);
         Objects.requireNonNull(remoteId);
-        Objects.requireNonNull(ttl);
-
-        if (ttl.toMillis() <= 0) {
-            throw new IllegalArgumentException(
-                    "Verification TTL must be at least 1ms");
-        }
-    }
-
-    @Override
-    public String toString() {
-        return "AttemptData[ttl=" + ttl + "]";
+        Objects.requireNonNull(senderData);
     }
 }

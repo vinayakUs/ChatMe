@@ -49,24 +49,28 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
     public void createRegistrationSession(
             CreateRegistrationSessionRequest request,
             StreamObserver<CreateRegistrationSessionResponse> responseObserver) {
+
+        log.debug("Received registration session creation request");
+
         try {
             if (StringUtils.isBlank(request.getRateLimitCollationKey())) {
+                log.debug("Registration session creation rejected: missing rate limit collation key");
+
                 responseObserver.onError(Status.INVALID_ARGUMENT
                         .withDescription("Rate limit collation key is required")
                         .asRuntimeException());
-
                 return;
             }
 
             final Phonenumber.PhoneNumber phoneNumber = PHONE_UTILS.parse(request.getE164(), null);
 
             if (!PHONE_UTILS.isValidNumber(phoneNumber)) {
-                handleInvalidPhoneNumber(responseObserver);
-
-                return;
+                throw new NumberParseException(
+                        NumberParseException.ErrorType.NOT_A_NUMBER,
+                        "Invalid phone number");
             }
 
-            RegistrationSession session = registrationService.createRegistrationSession(
+            final RegistrationSession session = registrationService.createRegistrationSession(
                     phoneNumber,
                     request.getRateLimitCollationKey(),
                     SessionMetadata.newBuilder()
@@ -74,96 +78,135 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                             .setMnc(request.getMnc())
                             .setMcc(request.getMcc())
                             .build());
+
             responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
                     .setResponse(registrationService.buildSessionMetadata(session))
                     .build());
             responseObserver.onCompleted();
 
-        } catch (NumberParseException e) {
-            handleInvalidPhoneNumber(responseObserver);
+            log.debug("Registration session created successfully");
 
-            return;
-        } catch (RateLimitExceededException ex) {
-            var error = CreateRegistrationSessionError.newBuilder()
-                    .setError(ErrorType.RATE_LIMITED)
-                    .setMayRetry(true);
-            ex.getRetryAfter()
-                    .ifPresent(duration -> error.setRetryAfterSeconds(Math.ceilDiv(duration.toMillis(), 1000L)));
+        } catch (final NumberParseException e) {
+
+            log.debug("Registration session creation rejected: invalid phone number, type={}",
+                    e.getErrorType());
+
             responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
-                    .setError(error.build())
+                    .setError(CreateRegistrationSessionError.newBuilder()
+                            .setError(ErrorType.INVALID_PHONE_NUMBER)
+                            .setMayRetry(false)
+                            .build())
                     .build());
             responseObserver.onCompleted();
 
-        } catch (RedisConnectionFailureException | MongoTimeoutException | MongoSocketException e) {
-            log.error("Registration dependency unavailable", e);
+        } catch (final RateLimitExceededException e) {
+
+            final Optional<Duration> retryAfter = e.getRetryAfter();
+
+            log.debug("Registration session creation rate limited: mayRetry={}, retryAfter={}",
+                    retryAfter.isPresent(),
+                    retryAfter.orElse(null));
+
+            final CreateRegistrationSessionError.Builder errorBuilder = CreateRegistrationSessionError.newBuilder()
+                    .setError(ErrorType.RATE_LIMITED)
+                    .setMayRetry(retryAfter.isPresent());
+
+            retryAfter.ifPresent(duration -> errorBuilder
+                    .setRetryAfterSeconds(Math.ceilDiv(duration.toMillis(), 1000L)));
+
+            responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
+                    .setError(errorBuilder.build())
+                    .build());
+            responseObserver.onCompleted();
+
+        } catch (final RedisConnectionFailureException | MongoTimeoutException | MongoSocketException e) {
+
+            log.error("Registration session creation failed: dependency unavailable", e);
 
             responseObserver.onError(Status.UNAVAILABLE
                     .withDescription("Registration service temporarily unavailable")
                     .asRuntimeException());
-        } catch (Exception e) {
-            log.error("Failed to create registration session", e);
+
+        } catch (final Exception e) {
+
+            log.error("Unexpected error while creating registration session", e);
 
             responseObserver.onError(Status.INTERNAL
                     .withDescription("Failed to create registration session")
                     .asRuntimeException());
+
         }
+
     }
 
     @Override
     public void getRegistrationSession(
-            GetRegistrationSessionRequest request, StreamObserver<GetRegistrationSessionResponse> responseObserver) {
+            GetRegistrationSessionRequest request,
+            StreamObserver<GetRegistrationSessionResponse> responseObserver) {
+
+        log.debug("Received registration session retrieval request");
+
         try {
             if (request.getSessionId().size() != 16) {
+                log.debug("Registration session retrieval rejected: invalid session ID length");
+
                 responseObserver.onError(Status.INVALID_ARGUMENT
                         .withDescription("Invalid session ID")
                         .asRuntimeException());
-
                 return;
             }
 
-            final Optional<RegistrationSession> session =
-                    registrationService.getRegistrationSession(request.getSessionId());
+            final Optional<RegistrationSession> session = registrationService
+                    .getRegistrationSession(request.getSessionId());
 
             if (session.isEmpty()) {
+                log.debug("Registration session retrieval failed: session not found");
+
                 responseObserver.onNext(GetRegistrationSessionResponse.newBuilder()
                         .setError(GetRegistrationSessionError.newBuilder()
                                 .setError(GetRegistrationSessionError.ErrorType.SESSION_NOT_FOUND)
                                 .build())
                         .build());
-
                 responseObserver.onCompleted();
-
                 return;
             }
 
             responseObserver.onNext(GetRegistrationSessionResponse.newBuilder()
                     .setResponse(registrationService.buildSessionMetadata(session.get()))
                     .build());
-
             responseObserver.onCompleted();
 
-        } catch (RedisConnectionFailureException | MongoTimeoutException | MongoSocketException e) {
-            log.error("Registration dependency unavailable", e);
+            log.debug("Registration session retrieved successfully");
+
+        } catch (final SessionExpiredException e) {
+
+            log.debug("Registration session retrieval failed: session expired");
+
+            responseObserver.onNext(GetRegistrationSessionResponse.newBuilder()
+                    .setError(GetRegistrationSessionError.newBuilder()
+                            .setError(GetRegistrationSessionError.ErrorType.SESSION_NOT_FOUND)
+                            .build())
+                    .build());
+            responseObserver.onCompleted();
+
+        } catch (final RedisConnectionFailureException | MongoTimeoutException | MongoSocketException e) {
+
+            log.error("Registration session retrieval failed: dependency unavailable", e);
 
             responseObserver.onError(Status.UNAVAILABLE
                     .withDescription("Registration service temporarily unavailable")
                     .asRuntimeException());
 
-        } catch (SessionExpiredException ex) {
-            responseObserver.onNext(GetRegistrationSessionResponse.newBuilder()
-                    .setError(GetRegistrationSessionError.newBuilder()
-                            .setError(GetRegistrationSessionError.ErrorType.SESSION_NOT_FOUND))
-                    .build());
+        } catch (final Exception e) {
 
-            responseObserver.onCompleted();
-
-        } catch (Exception e) {
-            log.error("Failed to retrieve registration session", e);
+            log.error("Unexpected error while retrieving registration session", e);
 
             responseObserver.onError(Status.INTERNAL
                     .withDescription("Failed to retrieve registration session")
                     .asRuntimeException());
+
         }
+
     }
 
     @Override
@@ -185,20 +228,20 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
             responseObserver.onCompleted();
 
             return;
-        } catch (SessionNotFoundException | SessionExpiredException e) {
+        }catch (SessionAlreadyVerifiedException e) {
 
             final SendVerificationCodeError.Builder error = SendVerificationCodeError.newBuilder()
-                    .setError(SendVerificationCodeError.ErrorType.SESSION_NOT_FOUND)
+                    .setError(SendVerificationCodeError.ErrorType.SESSION_ALREADY_VERIFIED)
                     .setMayRetry(false);
             responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
                     .setError(error.build())
                     .build());
             responseObserver.onCompleted();
 
-        } catch (SessionAlreadyVerifiedException e) {
+        }  catch (SessionNotFoundException | SessionExpiredException e) {
 
             final SendVerificationCodeError.Builder error = SendVerificationCodeError.newBuilder()
-                    .setError(SendVerificationCodeError.ErrorType.ALREADY_VERIFIED)
+                    .setError(SendVerificationCodeError.ErrorType.SESSION_NOT_FOUND)
                     .setMayRetry(false);
             responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
                     .setError(error.build())
@@ -213,8 +256,8 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                     ? SendVerificationCodeError.ErrorType.RATE_LIMITED
                     : SendVerificationCodeError.ErrorType.ATTEMPTS_EXHAUSTED;
 
-            final SendVerificationCodeError.Builder error =
-                    SendVerificationCodeError.newBuilder().setError(errorType).setMayRetry(retryAfter.isPresent());
+            final SendVerificationCodeError.Builder error = SendVerificationCodeError.newBuilder().setError(errorType)
+                    .setMayRetry(retryAfter.isPresent());
             retryAfter.ifPresent(duration -> error.setRetryAfterSeconds(Math.ceilDiv(duration.toMillis(), 1000L)));
 
             responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
@@ -282,8 +325,8 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                 return;
             }
 
-            final RegistrationSession session =
-                    registrationService.checkVerificationCode(request.getSessionId(), request.getVerificationCode());
+            final RegistrationSession session = registrationService.checkVerificationCode(request.getSessionId(),
+                    request.getVerificationCode());
 
             responseObserver.onNext(CheckVerificationCodeResponse.newBuilder()
                     .setResponse(registrationService.buildSessionMetadata(session))
@@ -298,18 +341,17 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
 
         } catch (VerificationCheckException e) {
 
-            final CheckVerificationCodeError.ErrorType errorType =
-                    switch (e.getReason()) {
-                        case CODE_NOT_REQUESTED -> CheckVerificationCodeError.ErrorType.CODE_NOT_REQUESTED;
+            final CheckVerificationCodeError.ErrorType errorType = switch (e.getReason()) {
+                case CODE_NOT_REQUESTED -> CheckVerificationCodeError.ErrorType.CODE_NOT_REQUESTED;
 
-                        case INVALID_CODE -> CheckVerificationCodeError.ErrorType.INVALID_CODE;
+                case INVALID_CODE -> CheckVerificationCodeError.ErrorType.INVALID_CODE;
 
-                        case CODE_EXPIRED -> CheckVerificationCodeError.ErrorType.CODE_EXPIRED;
+                case CODE_EXPIRED -> CheckVerificationCodeError.ErrorType.CODE_EXPIRED;
 
-                        case ATTEMPTS_EXHAUSTED -> CheckVerificationCodeError.ErrorType.ATTEMPTS_EXHAUSTED;
+                case ATTEMPTS_EXHAUSTED -> CheckVerificationCodeError.ErrorType.ATTEMPTS_EXHAUSTED;
 
-                        case CODE_UNAVAILABLE -> CheckVerificationCodeError.ErrorType.CODE_UNAVAILABLE;
-                    };
+                case CODE_UNAVAILABLE -> CheckVerificationCodeError.ErrorType.CODE_UNAVAILABLE;
+            };
 
             sendCheckError(
                     responseObserver,
@@ -362,8 +404,8 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
             boolean mayRetry,
             Optional<Duration> retryAfter) {
 
-        final CheckVerificationCodeError.Builder error =
-                CheckVerificationCodeError.newBuilder().setError(errorType).setMayRetry(mayRetry);
+        final CheckVerificationCodeError.Builder error = CheckVerificationCodeError.newBuilder().setError(errorType)
+                .setMayRetry(mayRetry);
 
         retryAfter.ifPresent(
                 duration -> error.setRetryAfterSeconds(duration.getSeconds() + (duration.getNano() == 0 ? 0 : 1)));
@@ -375,15 +417,4 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
         responseObserver.onCompleted();
     }
 
-    private void handleInvalidPhoneNumber(StreamObserver<CreateRegistrationSessionResponse> responseObserver) {
-
-        responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
-                .setError(CreateRegistrationSessionError.newBuilder()
-                        .setError(ErrorType.INVALID_PHONE_NUMBER)
-                        .setMayRetry(false)
-                        .build())
-                .build());
-
-        responseObserver.onCompleted();
-    }
 }

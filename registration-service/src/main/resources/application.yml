@@ -23,7 +23,7 @@ registration:
       auth-token: f7b9e72af04fa5ad33c063667a413d2e
       service-sid: VAa48783fc45d07a72bd4bb09ddf46717d
       ttl: 3m
-# client secret w2vtMsvNdyEdgyhHnjobUr2wW6HZHLvQ
+
   rate-limit:
     session-creation:
       max-capacity: 5
@@ -49,3 +49,7 @@ registration:
     check-verification-code-session:
       max-attempts: 5
       min-delay: 1s
+
+logging:
+  level:
+    root: DEBUG

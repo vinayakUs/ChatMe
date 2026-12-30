@@ -1,6 +1,5 @@
-package com.chatme.registration.sender;
+package com.chatme.registration.sender.local;
 
-import java.time.Clock;
 import java.time.Duration;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -10,11 +9,12 @@ import org.springframework.context.annotation.Profile;
 
 @Configuration
 @Profile("dev")
-public class SenderConfiguration {
+public class LocalSenderConfiguration {
 
     @Bean
     public LocalVerificationCodeSender localVerificationCodeSender(
-            Clock clock, @Value("${registration.sender.local.ttl}") Duration ttl) {
-        return new LocalVerificationCodeSender(clock, ttl);
+            @Value("${registration.sender.local.ttl}") Duration ttl) {
+
+        return new LocalVerificationCodeSender(ttl);
     }
 }
