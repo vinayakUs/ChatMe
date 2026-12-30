@@ -97,10 +97,12 @@ message SendVerificationCodeError {
   enum ErrorType {
     UNSPECIFIED       = 0;
     SESSION_NOT_FOUND = 1;
+    // Without a retry delay, this session cannot send again.
     RATE_LIMITED      = 3;
     ALREADY_VERIFIED  = 4;
     DELIVERY_FAILED   = 5;
-    ATTEMPTS_EXHAUSTED = 6;
+    reserved 6;
+    reserved "ATTEMPTS_EXHAUSTED";
   }
   ErrorType      error               = 1;
   bool           may_retry           = 2;

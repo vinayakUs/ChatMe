@@ -15,6 +15,7 @@ hlr:
 registration:
   session:
     ttl: 10m
+    max-lifetime: 30m
   sender:
     local:
       ttl: 3m

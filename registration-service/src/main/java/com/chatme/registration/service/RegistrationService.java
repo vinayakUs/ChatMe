@@ -48,6 +48,7 @@ public class RegistrationService {
     private final SessionRepository repository;
     private final Clock clock;
     private final Duration sessionTtl;
+    private final Duration maxLifetime;
     private final RateLimitStrategy<String> sendSmsPhoneRateLimiter;
     private final RateLimitStrategy<RegistrationSession> sendSmsSessionRateLimiter;
     private final VerificationCodeSender verificationCodeSender;
@@ -68,12 +69,17 @@ public class RegistrationService {
             SessionRepository repository,
             Clock clock,
             @Value("${registration.session.ttl}") Duration sessionTtl,
+            @Value("${registration.session.max-lifetime:30m}") Duration maxLifetime,
             VerificationCodeSender verificationCodeSender) {
 
         if (sessionTtl.toMillis() <= 0) {
             throw new IllegalArgumentException("Session TTL must be at least 1ms");
         }
 
+        if (maxLifetime.compareTo(sessionTtl) < 0) {
+            throw new IllegalArgumentException("Maximum lifetime must cover the initial session TTL");
+        }
+        this.maxLifetime = maxLifetime;
         this.sessionCreationRateLimiter = sessionCreationRateLimiter;
         this.repository = repository;
         this.clock = clock;
@@ -136,7 +142,7 @@ public class RegistrationService {
         }
 
         final long expiresAt = Math.min(
-                session.getExpirationEpochMillis(), startedAt.plus(result.ttl()).toEpochMilli());
+                lifetimeDeadline(session), startedAt.plus(result.ttl()).toEpochMilli());
 
         RegistrationAttempt attempt = RegistrationAttempt.newBuilder()
                 .setAttemptId(attemptId)
@@ -237,6 +243,10 @@ public class RegistrationService {
                                 && next.toEpochMilli() < session.getExpirationEpochMillis()));
     }
 
+    private long lifetimeDeadline(RegistrationSession session) {
+        return Instant.ofEpochMilli(session.getCreatedEpochMillis()).plus(maxLifetime).toEpochMilli();
+    }
+
     private RegistrationSession updateSession(VersionedSession current, RegistrationSession changes)
             throws SessionNotFoundException, SessionExpiredException {
 
@@ -245,8 +255,14 @@ public class RegistrationService {
                 current = loadVersionedSession(current.session().getId());
             }
             requireActive(current.session(), clock.millis());
-            RegistrationSession updated =
-                    current.session().toBuilder().mergeFrom(changes).build();
+            final RegistrationSession session = current.session();
+            final RegistrationSession.Builder builder = session.toBuilder().mergeFrom(changes);
+            // Recompute against the latest version so a racing send cannot shorten the session.
+            if (!session.getVerified() && changes.getRegistrationAttemptsCount() > 0) {
+                final long codeDeadline = changes.getRegistrationAttempts(0).getExpirationEpochMillis();
+                builder.setExpirationEpochMillis(Math.max(session.getExpirationEpochMillis(), codeDeadline));
+            }
+            final RegistrationSession updated = builder.build();
 
             if (repository.updateSession(updated, current.version())) {
                 return updated;
@@ -320,6 +336,7 @@ public class RegistrationService {
     private RegistrationSession markVerified(VersionedSession current, RegistrationAttempt attempt)
             throws SessionNotFoundException, SessionExpiredException, AttemptExpiredException,
                     CodeUnavailableException {
+        final long verifiedDeadline = clock.instant().plus(sessionTtl).toEpochMilli();
         for (int i = 0; i < MAX_UPDATE_ATTEMPTS; i++) {
             if (i > 0) {
                 current = loadVersionedSession(current.session().getId());
@@ -330,7 +347,10 @@ public class RegistrationService {
                 return session;
             }
             requireCurrentAttempt(session, attempt);
-            final RegistrationSession updated = session.toBuilder().setVerified(true).build();
+            final RegistrationSession updated = session.toBuilder()
+                    .setVerified(true)
+                    .setExpirationEpochMillis(Math.min(verifiedDeadline, lifetimeDeadline(session)))
+                    .build();
             if (repository.updateSession(updated, current.version())) {
                 return updated;
             }

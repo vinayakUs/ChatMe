@@ -86,11 +86,11 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
 
             return;
         } catch (RateLimitExceededException ex) {
+            final Optional<Duration> retryAfter = ex.getRetryAfter();
             var error = CreateRegistrationSessionError.newBuilder()
                     .setError(ErrorType.RATE_LIMITED)
-                    .setMayRetry(true);
-            ex.getRetryAfter()
-                    .ifPresent(duration -> error.setRetryAfterSeconds(Math.ceilDiv(duration.toMillis(), 1000L)));
+                    .setMayRetry(retryAfter.isPresent());
+            retryAfter.ifPresent(duration -> error.setRetryAfterSeconds(retrySeconds(duration)));
             responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
                     .setError(error.build())
                     .build());
@@ -211,13 +211,10 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
 
             final Optional<Duration> retryAfter = e.getRetryAfter();
 
-            final SendVerificationCodeError.ErrorType errorType = retryAfter.isPresent()
-                    ? SendVerificationCodeError.ErrorType.RATE_LIMITED
-                    : SendVerificationCodeError.ErrorType.ATTEMPTS_EXHAUSTED;
-
-            final SendVerificationCodeError.Builder error =
-                    SendVerificationCodeError.newBuilder().setError(errorType).setMayRetry(retryAfter.isPresent());
-            retryAfter.ifPresent(duration -> error.setRetryAfterSeconds(Math.ceilDiv(duration.toMillis(), 1000L)));
+            final SendVerificationCodeError.Builder error = SendVerificationCodeError.newBuilder()
+                    .setError(SendVerificationCodeError.ErrorType.RATE_LIMITED)
+                    .setMayRetry(retryAfter.isPresent());
+            retryAfter.ifPresent(duration -> error.setRetryAfterSeconds(retrySeconds(duration)));
 
             responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
                     .setError(error.build())
@@ -335,6 +332,10 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
         }
     }
 
+    private static long retrySeconds(Duration duration) {
+        return duration.getSeconds() + (duration.getNano() == 0 ? 0 : 1);
+    }
+
     private void sendCheckError(
             StreamObserver<CheckVerificationCodeResponse> responseObserver,
             CheckVerificationCodeError.ErrorType errorType,
@@ -343,8 +344,7 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
         final CheckVerificationCodeError.Builder error =
                 CheckVerificationCodeError.newBuilder().setError(errorType).setMayRetry(retryAfter.isPresent());
 
-        retryAfter.ifPresent(
-                duration -> error.setRetryAfterSeconds(duration.getSeconds() + (duration.getNano() == 0 ? 0 : 1)));
+        retryAfter.ifPresent(duration -> error.setRetryAfterSeconds(retrySeconds(duration)));
 
         responseObserver.onNext(CheckVerificationCodeResponse.newBuilder()
                 .setError(error.build())
