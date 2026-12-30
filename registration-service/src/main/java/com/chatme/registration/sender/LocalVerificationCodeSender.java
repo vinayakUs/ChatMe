@@ -9,10 +9,11 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Optional;
-
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-
+import com.chatme.registration.rpc.RegistrationServiceGrpcEndpoint;
 import com.google.protobuf.ByteString;
 
 public class LocalVerificationCodeSender implements VerificationCodeSender {
@@ -23,6 +24,9 @@ public class LocalVerificationCodeSender implements VerificationCodeSender {
     private final Duration ttl;
     private final SecretKeySpec secretKey;
     private static final int MAX_MESSAGES = 256;
+
+     
+    private static final Logger log = LoggerFactory.getLogger(LocalVerificationCodeSender.class);
 
     private final LinkedHashMap<ByteString, Message> inbox = new LinkedHashMap<>();
 
@@ -66,7 +70,8 @@ public class LocalVerificationCodeSender implements VerificationCodeSender {
     }
 
     private String generateCode() {
-        return String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
+        String code = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
+        return code;
     }
 
     private ByteString generateHmac(ByteString sessionId, ByteString attemptId, String code) {

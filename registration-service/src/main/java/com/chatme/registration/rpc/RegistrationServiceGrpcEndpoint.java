@@ -87,8 +87,8 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                     .build());
             responseObserver.onCompleted();
 
-        } catch (MongoTimeoutException | MongoSocketException e) {
-            log.error("MongoDB unavailable", e);
+        } catch (RedisConnectionFailureException | MongoTimeoutException | MongoSocketException e) {
+            log.error("Registration dependency unavailable", e);
 
             responseObserver.onError(Status.UNAVAILABLE
                     .withDescription("Registration service temporarily unavailable")

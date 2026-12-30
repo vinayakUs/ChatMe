@@ -18,6 +18,12 @@ registration:
   sender:
     local:
       ttl: 3m
+    twilio:
+      account-sid: ${TWILIO_ACCOUNT_SID}
+      auth-token: ${TWILIO_AUTH_TOKEN}
+      service-sid: ${TWILIO_SERVICE_SID}
+      ttl: 3m
+
   rate-limit:
     session-creation:
       max-capacity: 5
