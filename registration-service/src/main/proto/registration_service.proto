@@ -15,6 +15,9 @@ service RegistrationService {
   rpc SendVerificationCode(SendVerificationCodeRequest)
   returns (SendVerificationCodeResponse);
 
+  rpc CheckVerificationCode(CheckVerificationCodeRequest)
+    returns (CheckVerificationCodeResponse);
+
 }
 
 message CreateRegistrationSessionRequest {
@@ -38,6 +41,11 @@ message CreateRegistrationSessionResponse {
     RegistrationSessionResponse    response = 1;
     CreateRegistrationSessionError error    = 2;
   }
+}
+
+message CheckVerificationCodeRequest {
+    bytes session_id = 1;
+    string verification_code = 2;
 }
 
 message RegistrationSessionResponse {
@@ -95,4 +103,29 @@ message SendVerificationCodeError {
   ErrorType      error               = 1;
   bool           may_retry           = 2;
   optional int64 retry_after_seconds = 3;
+}
+
+message CheckVerificationCodeResponse {
+    oneof result {
+        RegistrationSessionResponse response = 1;
+        CheckVerificationCodeError error = 2;
+    }
+}
+
+message CheckVerificationCodeError {
+
+    enum ErrorType {
+        UNSPECIFIED = 0;
+        SESSION_NOT_FOUND = 1;
+        CODE_NOT_REQUESTED = 2;
+        INVALID_CODE = 3;
+        CODE_EXPIRED = 4;
+        RATE_LIMITED = 5;
+        ATTEMPTS_EXHAUSTED = 6;
+        CODE_UNAVAILABLE = 7;
+    }
+
+    ErrorType error = 1;
+    bool may_retry = 2;
+    optional int64 retry_after_seconds = 3;
 }

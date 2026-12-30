@@ -19,11 +19,11 @@ registration:
     local:
       ttl: 3m
     twilio:
-      account-sid: ${TWILIO_ACCOUNT_SID}
-      auth-token: ${TWILIO_AUTH_TOKEN}
-      service-sid: ${TWILIO_SERVICE_SID}
+      account-sid: AC46daf3c82b9d4a339c8e2705469f62ae
+      auth-token: f7b9e72af04fa5ad33c063667a413d2e
+      service-sid: VAa48783fc45d07a72bd4bb09ddf46717d
       ttl: 3m
-
+# client secret w2vtMsvNdyEdgyhHnjobUr2wW6HZHLvQ
   rate-limit:
     session-creation:
       max-capacity: 5
@@ -40,3 +40,12 @@ registration:
         - 30s
         - 1m
         - 2m
+      
+    check-verification-code-phone:
+      max-capacity: 10
+      permit-regeneration-period: 1m
+      min-delay: 1s
+
+    check-verification-code-session:
+      max-attempts: 5
+      min-delay: 1s

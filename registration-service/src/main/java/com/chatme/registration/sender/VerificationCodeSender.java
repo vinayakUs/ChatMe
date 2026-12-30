@@ -1,5 +1,6 @@
 package com.chatme.registration.sender;
 
+import com.chatme.registration.session.RegistrationAttempt;
 import com.google.protobuf.ByteString;
 
 public interface VerificationCodeSender {
@@ -11,4 +12,10 @@ public interface VerificationCodeSender {
             ByteString sessionId,
             ByteString attemptId)
             throws VerificationCodeDeliveryException;
+
+    VerificationResult checkVerificationCode(
+            ByteString sessionId,
+            RegistrationAttempt attempt,
+            String verificationCode);
+
 }

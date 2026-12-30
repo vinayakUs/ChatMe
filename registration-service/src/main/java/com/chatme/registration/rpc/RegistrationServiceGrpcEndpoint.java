@@ -4,12 +4,15 @@ import com.chatme.registration.ratelimit.RateLimitExceededException;
 import com.chatme.registration.rpc.CreateRegistrationSessionError.ErrorType;
 import com.chatme.registration.sender.SendOutcomeUnknownException;
 import com.chatme.registration.sender.VerificationCodeDeliveryException;
+import com.chatme.registration.sender.VerificationOutcomeUnknownException;
+import com.chatme.registration.sender.VerificationProviderException;
 import com.chatme.registration.service.RegistrationService;
 import com.chatme.registration.session.RegistrationSession;
 import com.chatme.registration.session.SessionAlreadyVerifiedException;
 import com.chatme.registration.session.SessionExpiredException;
 import com.chatme.registration.session.SessionMetadata;
 import com.chatme.registration.session.SessionNotFoundException;
+import com.chatme.registration.session.VerificationCheckException;
 import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 import com.google.i18n.phonenumbers.Phonenumber;
@@ -20,6 +23,8 @@ import io.grpc.stub.StreamObserver;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.regex.Pattern;
+
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,6 +39,7 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
     private final RegistrationService registrationService;
 
     private static final PhoneNumberUtil PHONE_UTILS = PhoneNumberUtil.getInstance();
+    private static final Pattern VERIFICATION_CODE_PATTERN = Pattern.compile("[0-9]{6}");
 
     public RegistrationServiceGrpcEndpoint(RegistrationService registrationService) {
         this.registrationService = registrationService;
@@ -217,6 +223,7 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
             responseObserver.onCompleted();
 
         } catch (VerificationCodeDeliveryException e) {
+            log.error(e.getMessage());
 
             responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
                     .setError(SendVerificationCodeError.newBuilder()
@@ -248,6 +255,124 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
                     .withDescription("Failed to send verification code")
                     .asRuntimeException());
         }
+    }
+
+    @Override
+    public void checkVerificationCode(
+            CheckVerificationCodeRequest request, StreamObserver<CheckVerificationCodeResponse> responseObserver) {
+
+        try {
+            if (request.getSessionId().size() != 16) {
+
+                responseObserver.onError(Status.INVALID_ARGUMENT
+                        .withDescription("Invalid session ID")
+                        .asRuntimeException());
+
+                return;
+            }
+
+            if (!VERIFICATION_CODE_PATTERN
+                    .matcher(request.getVerificationCode())
+                    .matches()) {
+
+                responseObserver.onError(Status.INVALID_ARGUMENT
+                        .withDescription("Verification code must contain six digits")
+                        .asRuntimeException());
+
+                return;
+            }
+
+            final RegistrationSession session =
+                    registrationService.checkVerificationCode(request.getSessionId(), request.getVerificationCode());
+
+            responseObserver.onNext(CheckVerificationCodeResponse.newBuilder()
+                    .setResponse(registrationService.buildSessionMetadata(session))
+                    .build());
+
+            responseObserver.onCompleted();
+
+        } catch (SessionNotFoundException | SessionExpiredException e) {
+
+            sendCheckError(
+                    responseObserver, CheckVerificationCodeError.ErrorType.SESSION_NOT_FOUND, false, Optional.empty());
+
+        } catch (VerificationCheckException e) {
+
+            final CheckVerificationCodeError.ErrorType errorType =
+                    switch (e.getReason()) {
+                        case CODE_NOT_REQUESTED -> CheckVerificationCodeError.ErrorType.CODE_NOT_REQUESTED;
+
+                        case INVALID_CODE -> CheckVerificationCodeError.ErrorType.INVALID_CODE;
+
+                        case CODE_EXPIRED -> CheckVerificationCodeError.ErrorType.CODE_EXPIRED;
+
+                        case ATTEMPTS_EXHAUSTED -> CheckVerificationCodeError.ErrorType.ATTEMPTS_EXHAUSTED;
+
+                        case CODE_UNAVAILABLE -> CheckVerificationCodeError.ErrorType.CODE_UNAVAILABLE;
+                    };
+
+            sendCheckError(
+                    responseObserver,
+                    errorType,
+                    e.getReason() == VerificationCheckException.Reason.INVALID_CODE,
+                    Optional.empty());
+
+        } catch (RateLimitExceededException e) {
+
+            final Optional<Duration> retryAfter = e.getRetryAfter();
+
+            final CheckVerificationCodeError.ErrorType errorType = retryAfter.isPresent()
+                    ? CheckVerificationCodeError.ErrorType.RATE_LIMITED
+                    : CheckVerificationCodeError.ErrorType.ATTEMPTS_EXHAUSTED;
+
+            sendCheckError(responseObserver, errorType, retryAfter.isPresent(), retryAfter);
+
+        } catch (VerificationOutcomeUnknownException e) {
+
+            log.warn("Verification outcome unknown");
+
+            responseObserver.onError(Status.UNKNOWN
+                    .withDescription("Verification outcome unknown")
+                    .asRuntimeException());
+
+        } catch (VerificationProviderException
+                | RedisConnectionFailureException
+                | MongoTimeoutException
+                | MongoSocketException e) {
+
+            log.error("Verification dependency unavailable");
+
+            responseObserver.onError(Status.UNAVAILABLE
+                    .withDescription("Verification service temporarily unavailable")
+                    .asRuntimeException());
+
+        } catch (Exception e) {
+
+            log.error("Failed to check verification code: {}", e.getClass().getSimpleName());
+
+            responseObserver.onError(Status.INTERNAL
+                    .withDescription("Failed to check verification code")
+                    .asRuntimeException());
+        }
+    }
+
+    private void sendCheckError(
+            StreamObserver<CheckVerificationCodeResponse> responseObserver,
+            CheckVerificationCodeError.ErrorType errorType,
+            boolean mayRetry,
+            Optional<Duration> retryAfter) {
+
+        final CheckVerificationCodeError.Builder error =
+                CheckVerificationCodeError.newBuilder().setError(errorType).setMayRetry(mayRetry);
+
+        retryAfter.ifPresent(
+                duration -> error.setRetryAfterSeconds(duration.getSeconds() + (duration.getNano() == 0 ? 0 : 1)));
+
+        responseObserver.onNext(CheckVerificationCodeResponse.newBuilder()
+                .setError(error.build())
+                .build());
+
+        responseObserver.onCompleted();
     }
 
     private void handleInvalidPhoneNumber(StreamObserver<CreateRegistrationSessionResponse> responseObserver) {

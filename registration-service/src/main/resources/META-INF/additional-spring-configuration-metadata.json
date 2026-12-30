@@ -63,5 +63,20 @@
     "name": "registration.sender.twilio.account-sid",
     "type": "java.lang.String",
     "description": "A description for 'registration.sender.twilio.account-sid'"
+  },
+  {
+    "name": "registration.sender.twilio.auth-token",
+    "type": "java.lang.String",
+    "description": "A description for 'registration.sender.twilio.auth-token'"
+  },
+  {
+    "name": "registration.sender.twilio.service-sid",
+    "type": "java.lang.String",
+    "description": "A description for 'registration.sender.twilio.service-sid'"
+  },
+  {
+    "name": "registration.sender.twilio.ttl",
+    "type": "java.lang.String",
+    "description": "A description for 'registration.sender.twilio.ttl'"
   }
 ]}

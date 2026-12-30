@@ -7,6 +7,9 @@ import com.chatme.registration.rpc.RegistrationSessionResponse;
 import com.chatme.registration.sender.AttemptData;
 import com.chatme.registration.sender.VerificationCodeDeliveryException;
 import com.chatme.registration.sender.VerificationCodeSender;
+import com.chatme.registration.sender.VerificationOutcomeUnknownException;
+import com.chatme.registration.sender.VerificationProviderException;
+import com.chatme.registration.sender.VerificationResult;
 import com.chatme.registration.session.FailedSendAttempt;
 import com.chatme.registration.session.RegistrationAttempt;
 import com.chatme.registration.session.RegistrationSession;
@@ -15,6 +18,8 @@ import com.chatme.registration.session.SessionExpiredException;
 import com.chatme.registration.session.SessionMetadata;
 import com.chatme.registration.session.SessionNotFoundException;
 import com.chatme.registration.session.SessionRepository;
+import com.chatme.registration.session.VerificationCheckException;
+import com.chatme.registration.session.VerificationCheckException.Reason;
 import com.chatme.registration.session.VersionedSession;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 import com.google.i18n.phonenumbers.Phonenumber;
@@ -24,6 +29,7 @@ import java.nio.ByteBuffer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -45,6 +51,9 @@ public class RegistrationService {
     private final RateLimitStrategy<String> sendSmsPhoneRateLimiter;
     private final RateLimitStrategy<RegistrationSession> sendSmsSessionRateLimiter;
     private final VerificationCodeSender verificationCodeSender;
+    private final RateLimitStrategy<String> checkVerificationCodePhoneRateLimiter;
+
+    private final RateLimitStrategy<RegistrationSession> checkVerificationCodeSessionRateLimiter;
 
     public RegistrationService(
             @Qualifier("sessionCreationRateLimitStrategy")
@@ -52,6 +61,10 @@ public class RegistrationService {
             @Qualifier("sendSmsPhoneRateLimitStrategy") RateLimitStrategy<String> sendSmsPhoneRateLimiter,
             @Qualifier("sendSmsSessionRateLimitStrategy")
                     RateLimitStrategy<RegistrationSession> sendSmsSessionRateLimiter,
+            @Qualifier("checkVerificationCodePhoneRateLimitStrategy")
+                    RateLimitStrategy<String> checkVerificationCodePhoneRateLimiter,
+            @Qualifier("checkVerificationCodeSessionRateLimitStrategy")
+                    RateLimitStrategy<RegistrationSession> checkVerificationCodeSessionRateLimiter,
             SessionRepository repository,
             Clock clock,
             @Value("${registration.session.ttl}") Duration sessionTtl,
@@ -68,6 +81,8 @@ public class RegistrationService {
         this.sendSmsPhoneRateLimiter = sendSmsPhoneRateLimiter;
         this.sendSmsSessionRateLimiter = sendSmsSessionRateLimiter;
         this.verificationCodeSender = verificationCodeSender;
+        this.checkVerificationCodePhoneRateLimiter = checkVerificationCodePhoneRateLimiter;
+        this.checkVerificationCodeSessionRateLimiter = checkVerificationCodeSessionRateLimiter;
     }
 
     public RegistrationSession createRegistrationSession(
@@ -89,7 +104,12 @@ public class RegistrationService {
         if (session.getVerified()) {
             throw new SessionAlreadyVerifiedException();
         }
+if (checkVerificationCodeSessionRateLimiter
+        .getTimeOfNextAction(session)
+        .isEmpty()) {
 
+    throw new RateLimitExceededException(null);
+}
         sendSmsSessionRateLimiter.checkRateLimit(session);
         sendSmsPhoneRateLimiter.checkRateLimit(session.getE164());
 
@@ -159,19 +179,107 @@ public class RegistrationService {
 
         return sessionBuilder.build();
     }
+public RegistrationSession checkVerificationCode(
+        ByteString sessionId,
+        String verificationCode)
+        throws SessionNotFoundException,
+        SessionExpiredException,
+        RateLimitExceededException,
+        VerificationCheckException {
 
+    final VersionedSession current =
+            loadVersionedSession(sessionId);
+
+    final RegistrationSession session = current.session();
+
+    requireActive(session, clock.millis());
+
+    if (session.getVerified()) {
+        return session;
+    }
+
+    final RegistrationAttempt attempt =
+            getLatestRegistrationAttempt(session);
+
+    requireValidAttempt(attempt, clock.millis());
+
+    checkVerificationCodeSessionRateLimiter
+            .checkRateLimit(session);
+
+    checkVerificationCodePhoneRateLimiter
+            .checkRateLimit(session.getE164());
+
+    final VersionedSession reserved =
+            reserveVerificationCheck(
+                    current,
+                    attempt.getAttemptId());
+
+    if (reserved.session().getVerified()) {
+        return reserved.session();
+    }
+
+    final VerificationResult result =
+            verificationCodeSender.checkVerificationCode(
+                    sessionId,
+                    attempt,
+                    verificationCode);
+
+    return switch (result) {
+
+        case APPROVED -> markSessionVerified(
+                reserved,
+                attempt.getAttemptId());
+
+        case INVALID_CODE -> {
+
+            if (checkVerificationCodeSessionRateLimiter
+                    .getTimeOfNextAction(reserved.session())
+                    .isEmpty()) {
+
+                throw new VerificationCheckException(
+                        Reason.ATTEMPTS_EXHAUSTED);
+            }
+
+            throw new VerificationCheckException(
+                    Reason.INVALID_CODE);
+        }
+
+        case EXPIRED -> throw new VerificationCheckException(
+                Reason.CODE_EXPIRED);
+
+        case ATTEMPTS_EXHAUSTED ->
+            throw new VerificationCheckException(
+                    Reason.ATTEMPTS_EXHAUSTED);
+
+        case UNAVAILABLE -> throw new VerificationCheckException(
+                Reason.CODE_UNAVAILABLE);
+    };
+}
     public Optional<RegistrationSession> getRegistrationSession(ByteString sessionId) {
         return repository.getSession(sessionId);
     }
 
-    private Optional<Instant> getNextSmsTime(RegistrationSession session) {
-        if (session.getVerified()) {
-            return Optional.empty();
-        }
-        return sendSmsSessionRateLimiter.getTimeOfNextAction(session).flatMap(sessionNext -> sendSmsPhoneRateLimiter
-                .getTimeOfNextAction(session.getE164())
-                .map(phoneNext -> phoneNext.isAfter(sessionNext) ? phoneNext : sessionNext));
+    private Optional<Instant> getNextSmsTime(
+        RegistrationSession session) {
+
+    if (session.getVerified()
+            || checkVerificationCodeSessionRateLimiter
+                    .getTimeOfNextAction(session)
+                    .isEmpty()) {
+
+        return Optional.empty();
     }
+
+    return sendSmsSessionRateLimiter
+            .getTimeOfNextAction(session)
+            .flatMap(sessionNext ->
+                    sendSmsPhoneRateLimiter
+                            .getTimeOfNextAction(session.getE164())
+                            .map(phoneNext ->
+                                    phoneNext.isAfter(sessionNext)
+                                            ? phoneNext
+                                            : sessionNext));
+}
 
     private RegistrationSession updateSession(VersionedSession current, RegistrationSession changes)
             throws SessionNotFoundException, SessionExpiredException {
@@ -200,7 +308,20 @@ public class RegistrationService {
             throw new SessionExpiredException();
         }
     }
+private RegistrationAttempt getLatestRegistrationAttempt(
+        RegistrationSession session)
+        throws VerificationCheckException {
 
+    return session.getRegistrationAttemptsList()
+            .stream()
+            .max(Comparator
+                    .comparingLong(RegistrationAttempt::getCreatedEpochMillis)
+                    .thenComparing(
+                            RegistrationAttempt::getAttemptId,
+                            ByteString.unsignedLexicographicalComparator()))
+            .orElseThrow(() -> new VerificationCheckException(
+                    Reason.CODE_NOT_REQUESTED));
+}
     private static ByteString generateAttemptId() {
         final UUID id = UUID.randomUUID();
         return ByteString.copyFrom(ByteBuffer.allocate(16)
@@ -208,4 +329,121 @@ public class RegistrationService {
                 .putLong(id.getLeastSignificantBits())
                 .array());
     }
+private void requireValidAttempt(
+        RegistrationAttempt attempt,
+        long now)
+        throws VerificationCheckException {
+
+    if (attempt.getExpirationEpochMillis() <= now) {
+        throw new VerificationCheckException(
+                Reason.CODE_EXPIRED);
+    }
+
+    if (!verificationCodeSender.getName()
+            .equals(attempt.getSenderName())) {
+
+        throw new VerificationProviderException(
+                "Verification sender unavailable");
+    }
+}private VersionedSession reserveVerificationCheck(
+        VersionedSession current,
+        ByteString expectedAttemptId)
+        throws SessionNotFoundException,
+        SessionExpiredException,
+        RateLimitExceededException,
+        VerificationCheckException {
+
+    final ByteString sessionId = current.session().getId();
+
+    for (int i = 0; i < MAX_UPDATE_ATTEMPTS; i++) {
+
+        if (i > 0) {
+            current = loadVersionedSession(sessionId);
+        }
+
+        final RegistrationSession session = current.session();
+        final long now = clock.millis();
+
+        requireActive(session, now);
+
+        if (session.getVerified()) {
+            return current;
+        }
+
+        final RegistrationAttempt attempt =
+                getLatestRegistrationAttempt(session);
+
+        if (!attempt.getAttemptId().equals(expectedAttemptId)) {
+            throw new VerificationCheckException(
+                    Reason.CODE_UNAVAILABLE);
+        }
+
+        requireValidAttempt(attempt, now);
+
+        checkVerificationCodeSessionRateLimiter
+                .checkRateLimit(session);
+
+        final RegistrationSession updated = session.toBuilder()
+                .setVerificationCheckCount(
+                        session.getVerificationCheckCount() + 1)
+                .setLastVerificationCheckEpochMillis(now)
+                .build();
+
+        if (repository.updateSession(updated, current.version())) {
+
+            return new VersionedSession(
+                    updated,
+                    current.version() + 1);
+        }
+    }
+
+    throw new IllegalStateException(
+            "Verification reservation retries exhausted");
+}
+private RegistrationSession markSessionVerified(
+        VersionedSession current,
+        ByteString expectedAttemptId)
+        throws SessionNotFoundException,
+        SessionExpiredException,
+        VerificationCheckException {
+
+    final ByteString sessionId = current.session().getId();
+
+    for (int i = 0; i < MAX_UPDATE_ATTEMPTS; i++) {
+
+        if (i > 0) {
+            current = loadVersionedSession(sessionId);
+        }
+
+        final RegistrationSession session = current.session();
+        final long now = clock.millis();
+
+        requireActive(session, now);
+
+        if (session.getVerified()) {
+            return session;
+        }
+
+        final RegistrationAttempt attempt =
+                getLatestRegistrationAttempt(session);
+
+        if (!attempt.getAttemptId().equals(expectedAttemptId)) {
+            throw new VerificationCheckException(
+                    Reason.CODE_UNAVAILABLE);
+        }
+
+        requireValidAttempt(attempt, now);
+
+        final RegistrationSession updated = session.toBuilder()
+                .setVerified(true)
+                .build();
+
+        if (repository.updateSession(updated, current.version())) {
+            return updated;
+        }
+    }
+
+    throw new VerificationOutcomeUnknownException(
+            "Could not persist approved verification");
+}
 }

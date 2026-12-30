@@ -2,6 +2,7 @@ package com.chatme.registration.sender;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -14,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import com.chatme.registration.rpc.RegistrationServiceGrpcEndpoint;
+import com.chatme.registration.session.RegistrationAttempt;
 import com.google.protobuf.ByteString;
 
 public class LocalVerificationCodeSender implements VerificationCodeSender {
@@ -117,5 +119,30 @@ public class LocalVerificationCodeSender implements VerificationCodeSender {
             this.code = code;
             this.expiresAt = expiresAt;
         }
+    }
+
+    @Override
+    public VerificationResult checkVerificationCode(ByteString sessionId, RegistrationAttempt attempt,
+            String verificationCode) {
+
+    final ByteString expectedHmac = attempt.getSenderData();
+
+    if (expectedHmac.isEmpty()) {
+        throw new IllegalStateException(
+                "Missing local verification data");
+    }
+    final ByteString actualHmac = generateHmac(
+            sessionId,
+            attempt.getAttemptId(),
+            verificationCode);
+
+    final boolean matched = MessageDigest.isEqual(
+            expectedHmac.toByteArray(),
+            actualHmac.toByteArray());
+
+    return matched
+            ? VerificationResult.APPROVED
+            : VerificationResult.INVALID_CODE;
+
     }
 }
