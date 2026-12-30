@@ -17,4 +17,8 @@ public class RateLimitExceededException extends Exception {
     public Optional<Duration> getRetryAfter() {
         return Optional.ofNullable(retryAfter);
     }
+
+    public static long retrySeconds(Duration delay) {
+        return delay.getSeconds() + (delay.getNano() == 0 ? 0 : 1);
+    }
 }

@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package registration.v2;
+option java_multiple_files = true;
+option java_package = "com.chatme.registration.rpc.v2";
+
+import "registration_service.proto";
+
+service RegistrationService {
+  // The request is unchanged. Only the response contract is versioned here.
+  rpc CreateRegistrationSession(.registration.v1.CreateRegistrationSessionRequest)
+      returns (RegistrationResponse);
+}
+
+// A session may accompany an error when it helps the caller recover.
+message RegistrationResponse {
+  RegistrationSessionMetadata session = 1;
+  RegistrationError error = 2;
+}
+
+message RegistrationSessionMetadata {
+  bytes session_id = 1;
+  string phone_no = 2;
+  bool verified = 3;
+  reserved 4;
+  reserved "may_req_sms";
+  // Absent means unavailable. Zero means the action is allowed now.
+  optional int64 next_sms_seconds = 5;
+  int64 expires_in_seconds = 6;
+  optional int64 next_code_check_seconds = 7;
+}
+
+message RegistrationError {
+  enum ErrorType {
+    UNSPECIFIED = 0;
+    INVALID_PHONE_NUMBER = 1;
+    SESSION_NOT_FOUND = 2;
+    RATE_LIMITED = 3;
+    DELIVERY_FAILED = 4;
+    CODE_REQUIRED = 5;
+  }
+
+  ErrorType type = 1;
+  // Only present when a retry time is known.
+  optional int64 retry_after_seconds = 2;
+}

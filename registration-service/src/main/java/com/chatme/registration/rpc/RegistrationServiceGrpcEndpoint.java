@@ -10,24 +10,21 @@ import com.chatme.registration.service.RegistrationService;
 import com.chatme.registration.session.RegistrationSession;
 import com.chatme.registration.session.SessionAlreadyVerifiedException;
 import com.chatme.registration.session.SessionExpiredException;
-import com.chatme.registration.session.SessionMetadata;
 import com.chatme.registration.session.SessionNotFoundException;
 import com.chatme.registration.session.NoCodeSentException;
 import com.chatme.registration.session.AttemptExpiredException;
 import com.chatme.registration.session.CodeUnavailableException;
 import com.google.i18n.phonenumbers.NumberParseException;
-import com.google.i18n.phonenumbers.PhoneNumberUtil;
-import com.google.i18n.phonenumbers.Phonenumber;
 import com.mongodb.MongoSocketException;
 import com.mongodb.MongoTimeoutException;
 import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 
 import java.time.Duration;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
-import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.RedisConnectionFailureException;
@@ -40,7 +37,6 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
 
     private final RegistrationService registrationService;
 
-    private static final PhoneNumberUtil PHONE_UTILS = PhoneNumberUtil.getInstance();
     private static final Pattern VERIFICATION_CODE_PATTERN = Pattern.compile("[0-9]{6}");
 
     public RegistrationServiceGrpcEndpoint(RegistrationService registrationService) {
@@ -52,35 +48,12 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
             CreateRegistrationSessionRequest request,
             StreamObserver<CreateRegistrationSessionResponse> responseObserver) {
         try {
-            if (StringUtils.isBlank(request.getRateLimitCollationKey())) {
-                responseObserver.onError(Status.INVALID_ARGUMENT
-                        .withDescription("Rate limit collation key is required")
-                        .asRuntimeException());
-
-                return;
-            }
-
-            final Phonenumber.PhoneNumber phoneNumber = PHONE_UTILS.parse(request.getE164(), null);
-
-            if (!PHONE_UTILS.isValidNumber(phoneNumber)) {
-                handleInvalidPhoneNumber(responseObserver);
-
-                return;
-            }
-
-            RegistrationSession session = registrationService.createRegistrationSession(
-                    phoneNumber,
-                    request.getRateLimitCollationKey(),
-                    SessionMetadata.newBuilder()
-                            .setAccountExistsWithE164(request.getAccountExists())
-                            .setMnc(request.getMnc())
-                            .setMcc(request.getMcc())
-                            .build());
             responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
-                    .setResponse(registrationService.buildSessionMetadata(session))
+                    .setResponse(CreateSessionHandler.create(registrationService, request))
                     .build());
             responseObserver.onCompleted();
-
+        } catch (StatusRuntimeException e) {
+            responseObserver.onError(e);
         } catch (NumberParseException e) {
             handleInvalidPhoneNumber(responseObserver);
 
@@ -90,7 +63,7 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
             var error = CreateRegistrationSessionError.newBuilder()
                     .setError(ErrorType.RATE_LIMITED)
                     .setMayRetry(retryAfter.isPresent());
-            retryAfter.ifPresent(duration -> error.setRetryAfterSeconds(retrySeconds(duration)));
+            retryAfter.ifPresent(duration -> error.setRetryAfterSeconds(RateLimitExceededException.retrySeconds(duration)));
             responseObserver.onNext(CreateRegistrationSessionResponse.newBuilder()
                     .setError(error.build())
                     .build());
@@ -214,7 +187,7 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
             final SendVerificationCodeError.Builder error = SendVerificationCodeError.newBuilder()
                     .setError(SendVerificationCodeError.ErrorType.RATE_LIMITED)
                     .setMayRetry(retryAfter.isPresent());
-            retryAfter.ifPresent(duration -> error.setRetryAfterSeconds(retrySeconds(duration)));
+            retryAfter.ifPresent(duration -> error.setRetryAfterSeconds(RateLimitExceededException.retrySeconds(duration)));
 
             responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
                     .setError(error.build())
@@ -332,10 +305,6 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
         }
     }
 
-    private static long retrySeconds(Duration duration) {
-        return duration.getSeconds() + (duration.getNano() == 0 ? 0 : 1);
-    }
-
     private void sendCheckError(
             StreamObserver<CheckVerificationCodeResponse> responseObserver,
             CheckVerificationCodeError.ErrorType errorType,
@@ -344,7 +313,7 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
         final CheckVerificationCodeError.Builder error =
                 CheckVerificationCodeError.newBuilder().setError(errorType).setMayRetry(retryAfter.isPresent());
 
-        retryAfter.ifPresent(duration -> error.setRetryAfterSeconds(retrySeconds(duration)));
+        retryAfter.ifPresent(duration -> error.setRetryAfterSeconds(RateLimitExceededException.retrySeconds(duration)));
 
         responseObserver.onNext(CheckVerificationCodeResponse.newBuilder()
                 .setError(error.build())
