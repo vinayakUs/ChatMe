@@ -33,7 +33,9 @@ import java.nio.ByteBuffer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -110,9 +112,8 @@ public class RegistrationService {
             throws SessionNotFoundException, RateLimitExceededException, SessionAlreadyVerifiedException,
             SessionExpiredException, SenderRejectedRequestException {
 
-        final VersionedSession current = loadVersionedSession(sessionId);
-        final RegistrationSession session = current.session();
-        final PhoneNumber phoneNumber = getPhoneNumberFromSession(session);
+        final RegistrationSession session = repository.getSession(sessionId)
+                .orElseThrow(SessionNotFoundException::new);
 
         requireActive(session, clock.instant().toEpochMilli());
 
@@ -122,6 +123,7 @@ public class RegistrationService {
 
         sendSmsSessionRateLimiter.checkRateLimit(session);
         sendSmsPhoneRateLimiter.checkRateLimit(session.getE164());
+        final PhoneNumber phoneNumber = getPhoneNumberFromSession(session);
 
         final ByteString attemptId = generateAttemptId();
         final String senderName = verificationCodeSender.getName();
@@ -141,20 +143,31 @@ public class RegistrationService {
                     .setFailureReason(FailureReason.REJECTED)
                     .build();
 
-            RegistrationSession changes = RegistrationSession.newBuilder()
+            repository.updateSession(sessionId, sessionToUpdate -> sessionToUpdate.toBuilder()
                     .addFailedAttempts(failedAttempt)
-                    .build();
+                    .build());
 
-            updateSession(current, changes);
             throw ex;
         }
         final RegistrationAttempt attempt = buildRegistrationAttempt(attemptId, attemptData);
 
-        RegistrationSession updates = RegistrationSession.newBuilder()
-                .addRegistrationAttempts(attempt)
-                .build();
+        return repository.updateSession(sessionId, sessionToUpdate -> {
 
-        return updateSession(current, updates);
+            if (sessionToUpdate.getVerified()) {
+                return sessionToUpdate;
+            }
+
+            final RegistrationSession.Builder builder = sessionToUpdate.toBuilder()
+                    .setVerificationCheckCount(0)
+                    .setLastVerificationCheckEpochMillis(0)
+                    .addRegistrationAttempts(attempt);
+
+            final Instant expiration = getSessionExpiration(builder.build());
+
+            return builder
+                    .setExpirationEpochMillis(expiration.toEpochMilli())
+                    .build();
+        });
     }
 
     public RegistrationSessionResponse buildSessionMetadata(RegistrationSession session)
@@ -260,11 +273,7 @@ public class RegistrationService {
     private Optional<Instant> getNextSmsTime(
             RegistrationSession session) {
 
-        if (session.getVerified()
-                || checkVerificationCodeSessionRateLimiter
-                        .getTimeOfNextAction(session)
-                        .isEmpty()) {
-
+        if (session.getVerified()) {
             return Optional.empty();
         }
 
@@ -275,27 +284,6 @@ public class RegistrationService {
                         .map(phoneNext -> phoneNext.isAfter(sessionNext)
                                 ? phoneNext
                                 : sessionNext));
-    }
-
-    private RegistrationSession updateSession(VersionedSession current, RegistrationSession changes)
-            throws SessionNotFoundException, SessionExpiredException {
-
-        for (int i = 0; i < MAX_UPDATE_ATTEMPTS; i++) {
-            if (i > 0) {
-                current = loadVersionedSession(current.session().getId());
-            }
-            requireActive(current.session(), clock.millis());
-            RegistrationSession updated = current.session().toBuilder().mergeFrom(changes).build();
-
-            if (repository.updateSession(updated, current.version())) {
-                return updated;
-            }
-        }
-        throw new IllegalStateException("Session update retries exhausted");
-    }
-
-    private VersionedSession loadVersionedSession(ByteString sessionId) throws SessionNotFoundException {
-        return repository.getVersionedSession(sessionId).orElseThrow(SessionNotFoundException::new);
     }
 
     private static void requireActive(RegistrationSession session, long now) throws SessionExpiredException {
@@ -446,6 +434,45 @@ public class RegistrationService {
                 "Could not persist approved verification");
     }
 
+    private Instant getSessionExpiration(
+            final RegistrationSession session) {
+
+        if (session.getVerified()) {
+            return Instant.ofEpochMilli(
+                    session.getLastVerificationCheckEpochMillis())
+                    .plus(sessionTtl);
+        }
+
+        final List<Instant> candidateExpirations = new ArrayList<>(
+                session.getRegistrationAttemptsList()
+                        .stream()
+                        .map(attempt -> Instant.ofEpochMilli(
+                                attempt.getExpirationEpochMillis()))
+                        .toList());
+
+        sendSmsSessionRateLimiter.getTimeOfNextAction(session)
+                .map(nextAction -> nextAction.plus(sessionTtl))
+                .ifPresent(candidateExpirations::add);
+
+        session.getRegistrationAttemptsList()
+                .stream()
+                .max(Comparator.comparingLong(
+                        RegistrationAttempt::getCreatedEpochMillis)
+                        .thenComparing(
+                                RegistrationAttempt::getAttemptId,
+                                ByteString.unsignedLexicographicalComparator()))
+                .filter(attempt -> attempt.getExpirationEpochMillis() > clock.millis())
+                .flatMap(attempt -> checkVerificationCodeSessionRateLimiter
+                        .getTimeOfNextAction(session))
+                .map(nextAction -> nextAction.plus(sessionTtl))
+                .ifPresent(candidateExpirations::add);
+
+        return candidateExpirations.stream()
+                .max(Comparator.naturalOrder())
+                .orElse(Instant.ofEpochMilli(
+                        session.getExpirationEpochMillis()));
+    }
+
     private RegistrationAttempt buildRegistrationAttempt(
             ByteString attemptId,
             AttemptData attemptData) {
@@ -459,7 +486,8 @@ public class RegistrationService {
                         currentTime.plus(verificationCodeSender.getAttemptTtl())
                                 .toEpochMilli())
                 .setSenderName(verificationCodeSender.getName())
-                .setSenderData(ByteString.copyFrom(attemptData.senderData()));
+                .setSenderData(
+                        ByteString.copyFrom(attemptData.senderData()));
 
         attemptData.remoteId().ifPresent(builder::setRemoteId);
 

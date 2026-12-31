@@ -3,7 +3,7 @@ package com.chatme.registration.rpc;
 import com.chatme.registration.ratelimit.RateLimitExceededException;
 import com.chatme.registration.rpc.CreateRegistrationSessionError.ErrorType;
 import com.chatme.registration.sender.SendOutcomeUnknownException;
-import com.chatme.registration.sender.VerificationCodeDeliveryException;
+import com.chatme.registration.sender.SenderRejectedRequestException;
 import com.chatme.registration.sender.VerificationOutcomeUnknownException;
 import com.chatme.registration.sender.VerificationProviderException;
 import com.chatme.registration.service.RegistrationService;
@@ -21,6 +21,7 @@ import com.mongodb.MongoTimeoutException;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -212,77 +213,53 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
     @Override
     public void sendVerificationCode(
             SendVerificationCodeRequest request, StreamObserver<SendVerificationCodeResponse> responseObserver) {
-        try {
-            if (request.getSessionId().size() != 16) {
-                responseObserver.onError(Status.INVALID_ARGUMENT
-                        .withDescription("Invalid session ID")
-                        .asRuntimeException());
+        log.debug("Received send verification code request");
+        if (request.getSessionId().size() != 16) {
 
-                return;
-            }
-
-            RegistrationSession session = registrationService.sendVerificationCode(request.getSessionId());
-            responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
-                    .setResponse(registrationService.buildSessionMetadata(session))
-                    .build());
-            responseObserver.onCompleted();
+            responseObserver.onError(Status.INVALID_ARGUMENT
+                    .withDescription("Invalid session ID")
+                    .asRuntimeException());
 
             return;
-        }catch (SessionAlreadyVerifiedException e) {
+        }
+        final SendVerificationCodeResponse.Builder response = SendVerificationCodeResponse.newBuilder();
 
-            final SendVerificationCodeError.Builder error = SendVerificationCodeError.newBuilder()
+        try {
+
+            RegistrationSession session = registrationService.sendVerificationCode(request.getSessionId());
+            response.setResponse(
+                    registrationService.buildSessionMetadata(session));
+
+        } catch (SessionAlreadyVerifiedException e) {
+
+            response.setError(SendVerificationCodeError.newBuilder()
                     .setError(SendVerificationCodeError.ErrorType.SESSION_ALREADY_VERIFIED)
-                    .setMayRetry(false);
-            responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
-                    .setError(error.build())
-                    .build());
-            responseObserver.onCompleted();
+                    .setMayRetry(false));
 
-        }  catch (SessionNotFoundException | SessionExpiredException e) {
+        } catch (SessionNotFoundException | SessionExpiredException e) {
 
-            final SendVerificationCodeError.Builder error = SendVerificationCodeError.newBuilder()
+            response.setError(SendVerificationCodeError.newBuilder()
                     .setError(SendVerificationCodeError.ErrorType.SESSION_NOT_FOUND)
-                    .setMayRetry(false);
-            responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
-                    .setError(error.build())
-                    .build());
-            responseObserver.onCompleted();
+                    .setMayRetry(false));
 
         } catch (RateLimitExceededException e) {
 
             final Optional<Duration> retryAfter = e.getRetryAfter();
 
-            final SendVerificationCodeError.ErrorType errorType = retryAfter.isPresent()
-                    ? SendVerificationCodeError.ErrorType.RATE_LIMITED
-                    : SendVerificationCodeError.ErrorType.ATTEMPTS_EXHAUSTED;
-
-            final SendVerificationCodeError.Builder error = SendVerificationCodeError.newBuilder().setError(errorType)
+            final SendVerificationCodeError.Builder error = SendVerificationCodeError.newBuilder()
+                    .setError(SendVerificationCodeError.ErrorType.RATE_LIMITED)
                     .setMayRetry(retryAfter.isPresent());
+
             retryAfter.ifPresent(duration -> error.setRetryAfterSeconds(Math.ceilDiv(duration.toMillis(), 1000L)));
 
-            responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
-                    .setError(error.build())
-                    .build());
-            responseObserver.onCompleted();
+            response.setError(error);
 
-        } catch (VerificationCodeDeliveryException e) {
-            log.error(e.getMessage());
+        } catch (final SenderRejectedRequestException e) {
+            log.debug("Verification code request rejected by sender");
 
-            responseObserver.onNext(SendVerificationCodeResponse.newBuilder()
-                    .setError(SendVerificationCodeError.newBuilder()
-                            .setError(SendVerificationCodeError.ErrorType.DELIVERY_FAILED)
-                            .setMayRetry(e.isRetryable()))
-                    .build());
-
-            responseObserver.onCompleted();
-
-        } catch (SendOutcomeUnknownException e) {
-
-            log.warn("Verification code delivery outcome unknown");
-
-            responseObserver.onError(Status.UNKNOWN
-                    .withDescription("Verification code delivery outcome unknown")
-                    .asRuntimeException());
+            response.setError(SendVerificationCodeError.newBuilder()
+                    .setError(SendVerificationCodeError.ErrorType.SENDER_REJECTED)
+                    .setMayRetry(false));
 
         } catch (RedisConnectionFailureException | MongoTimeoutException | MongoSocketException e) {
 
@@ -291,13 +268,22 @@ public class RegistrationServiceGrpcEndpoint extends RegistrationServiceGrpc.Reg
             responseObserver.onError(Status.UNAVAILABLE
                     .withDescription("Registration service temporarily unavailable")
                     .asRuntimeException());
+
+            return;
+
         } catch (Exception e) {
-            log.error("Failed to send verification code", e);
+
+            log.error("Unexpected error while sending verification code", e);
 
             responseObserver.onError(Status.INTERNAL
                     .withDescription("Failed to send verification code")
                     .asRuntimeException());
+
+            return;
         }
+        responseObserver.onNext(response.build());
+        responseObserver.onCompleted();
+
     }
 
     @Override
