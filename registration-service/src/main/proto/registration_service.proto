@@ -21,8 +21,11 @@ service RegistrationService {
    */
   rpc SendVerificationCode(SendVerificationCodeRequest) returns (SendVerificationCodeResponse);
 
-  rpc CheckVerificationCode(CheckVerificationCodeRequest)
-  returns (CheckVerificationCodeResponse);
+  /**
+   * Checks a client-provided verification code for a given registration
+   * session.
+   */
+  rpc CheckVerificationCode(CheckVerificationCodeRequest) returns (CheckVerificationCodeResponse);
 
 }
 
@@ -105,9 +108,33 @@ message SendVerificationCodeError {
   optional int64 retry_after_seconds = 3;
 }
 
+/**
+ * CheckVerificationCode
+ */
 message CheckVerificationCodeRequest {
   bytes  session_id        = 1;
   string verification_code = 2;
+}
+
+message CheckVerificationCodeResponse {
+  RegistrationSessionResponse response = 1;
+  CheckVerificationCodeError  error    = 2;
+}
+
+message CheckVerificationCodeError {
+
+  enum ErrorType {
+    // UNSPECIFIED        = 0;
+    // SESSION_NOT_FOUND  = 1;
+    // CODE_NOT_REQUESTED = 2;
+    // INVALID_CODE       = 3;
+    // CODE_EXPIRED       = 4;
+    // RATE_LIMITED       = 5;
+  }
+
+  ErrorType      error               = 1;
+  bool           may_retry           = 2;
+  optional int64 retry_after_seconds = 3;
 }
 
 message RegistrationSessionResponse {
@@ -117,29 +144,4 @@ message RegistrationSessionResponse {
   bool           may_req_sms        = 4;
   optional int64 next_sms_seconds   = 5;
   int64          expires_in_seconds = 6;
-}
-
-message CheckVerificationCodeResponse {
-  oneof result {
-    RegistrationSessionResponse response = 1;
-    CheckVerificationCodeError  error    = 2;
-  }
-}
-
-message CheckVerificationCodeError {
-
-  enum ErrorType {
-    UNSPECIFIED        = 0;
-    SESSION_NOT_FOUND  = 1;
-    CODE_NOT_REQUESTED = 2;
-    INVALID_CODE       = 3;
-    CODE_EXPIRED       = 4;
-    RATE_LIMITED       = 5;
-    ATTEMPTS_EXHAUSTED = 6;
-    CODE_UNAVAILABLE   = 7;
-  }
-
-  ErrorType      error               = 1;
-  bool           may_retry           = 2;
-  optional int64 retry_after_seconds = 3;
 }
